@@ -109,3 +109,15 @@ Gebruik fysieke eindschakelaars of mechanische begrenzing waar nodig. Een
 positiecommando kan de motor direct laten bewegen; houd de as vrij.
 
 De app gebruikt registeradressen uit de [AQMD3605BLS-B2-handleiding](https://www.tinytronics.nl/product_files/006190_AQMD3605BLS-B2_UM_V0.90.zh-CN.en%20(1).pdf).
+
+## Windows-app delen als .exe
+
+Je kunt de app als Windows-mapbuild delen zonder dat ontvangers Python hoeven te installeren.
+
+1. Op de buildcomputer: open PowerShell in de projectmap en voer `.\build_windows.ps1` uit. De eerste build kan PyInstaller installeren en heeft dan internet nodig.
+2. Deel de volledige map `dist\VKMPD` (bijvoorbeeld als ZIP). Ontvangers pakken die map uit en starten `VKMPD.exe`. Deel niet alleen de `.exe`: de map bevat ook benodigde Python- en Windows-bibliotheken.
+3. Sluit de USB-RS485-adapter aan en kies de juiste COM-poort. De build zelf vereist geen aangesloten driver.
+
+Ontvangers hebben geen Python-installatie nodig. Ze hebben wel Windows, een werkende USB-RS485-adapter/driver en toegang tot de juiste COM-poort nodig. De PyInstaller-build wordt per Windows-computerarchitectuur gemaakt; bouw voor Windows op Windows.
+
+Windows SmartScreen kan een waarschuwing tonen omdat de app niet digitaal is ondertekend en weinig reputatie heeft. Antivirussoftware kan nieuwe, zelfgemaakte uitvoerbare bestanden ook extra controleren of soms ten onrechte blokkeren. Deel de build alleen via een vertrouwd kanaal; ondertekening met een code-signingcertificaat kan waarschuwingen verminderen.
