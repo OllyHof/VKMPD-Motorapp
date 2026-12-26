@@ -17,5 +17,5 @@ if ($LASTEXITCODE -ne 0) {
 if ($LASTEXITCODE -ne 0) { throw 'De PyInstaller-build is mislukt.' }
 
 Write-Host ''
-Write-Host 'Build klaar: dist\VKMPD\VKMPD.exe'
+Write-Host 'Build klaar: dist\VKMPD\Modbus-DriverApp.exe'
 Write-Host 'Deel de volledige map dist\VKMPD, niet alleen de .exe.'

@@ -115,7 +115,7 @@ De app gebruikt registeradressen uit de [AQMD3605BLS-B2-handleiding](https://www
 Je kunt de app als Windows-mapbuild delen zonder dat ontvangers Python hoeven te installeren.
 
 1. Op de buildcomputer: open PowerShell in de projectmap en voer `.\build_windows.ps1` uit. De eerste build kan PyInstaller installeren en heeft dan internet nodig.
-2. Deel de volledige map `dist\VKMPD` (bijvoorbeeld als ZIP). Ontvangers pakken die map uit en starten `VKMPD.exe`. Deel niet alleen de `.exe`: de map bevat ook benodigde Python- en Windows-bibliotheken.
+2. Deel de volledige map `dist\VKMPD` (bijvoorbeeld als ZIP). Ontvangers pakken die map uit en starten `Modbus-DriverApp.exe`. Deel niet alleen de `.exe`: de map bevat ook benodigde Python- en Windows-bibliotheken.
 3. Sluit de USB-RS485-adapter aan en kies de juiste COM-poort. De build zelf vereist geen aangesloten driver.
 
 Ontvangers hebben geen Python-installatie nodig. Ze hebben wel Windows, een werkende USB-RS485-adapter/driver en toegang tot de juiste COM-poort nodig. De PyInstaller-build wordt per Windows-computerarchitectuur gemaakt; bouw voor Windows op Windows.
