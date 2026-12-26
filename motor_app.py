@@ -1096,12 +1096,17 @@ class MotorApp:
             self._clamp_motion_input("acceleration")
             self.controller.pulses_per_revolution = float(self.position_pulses_per_rev.get())
             positive_limit, negative_limit = self._limit_bounds()
-            current = self.controller.move_to(self.target.get(), positive_limit, negative_limit,
+            current, rounded = self.controller.move_to(self.target.get(), positive_limit, negative_limit,
                                               self.speed.get(), self.acceleration.get(), self.units.get())
             self.desired_position = float(self.target.get())
             self.move_state = "moving"
-            self.status.set(f"Positiecommando verzonden · huidige pulsen {current}")
+            note = ""
+            if not math.isclose(rounded, self.desired_position, rel_tol=1e-4, abs_tol=1e-4):
+                note = f" · doel afgerond op {rounded:.6g} {self._unit_symbol()} (hele puls)"
+            self.status.set(f"Positiecommando verzonden · huidige pulsen {current}{note}")
             self._draw_chart()
+        except MoveTooSmall as exc:
+            messagebox.showwarning("Beweging te klein", str(exc))
         except Exception as exc:
             messagebox.showerror("Bewegen naar doel", str(exc))
 
@@ -1125,7 +1130,7 @@ class MotorApp:
 if __name__ == "__main__":
     if not ensure_requirements():
         raise SystemExit(1)
-    from motor_controller import MAX_RPM, MotorController
+    from motor_controller import MAX_RPM, MotorController, MoveTooSmall
 
     root = tk.Tk()
     MotorApp(root)

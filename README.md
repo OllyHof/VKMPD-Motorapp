@@ -73,6 +73,10 @@ een 8-polige motor; kalibreer die waarde door de as precies één omwenteling te
 en de positiepulsverandering te meten. Daarna rekent de app pulsen om naar graden,
 radialen of rotaties. **Stel dit in voordat je positiecommando's gebruikt.**
 
+De motor beweegt alleen in hele pulsen: bij 24 pulsen per omwenteling zijn dat stappen van
+15°. De app rondt een doel af op de dichtstbijzijnde puls en meldt dat. Is een beweging
+kleiner dan één stap, dan geeft de app een waarschuwing en verstuurt niets.
+
 Bij elke verbinding wordt de huidige aspositie automatisch nul. Zo gaat de eerste
 beweging nooit naar het nulpunt van de eigen pulsteller van de driver. Met **Maak huidige
 positie nul** kies je zelf een ander nulpunt. De app schrijft geen nulpunt naar de driver.

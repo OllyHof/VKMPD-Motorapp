@@ -21,6 +21,10 @@ class ModbusError(RuntimeError):
         self.answered = answered
 
 
+class MoveTooSmall(ValueError):
+    """The requested move is smaller than one position pulse."""
+
+
 class RtuResponse:
     def __init__(self, registers=None, error=None, answered=False):
         self.registers = registers or []
@@ -401,18 +405,24 @@ class MotorController:
         speed_raw = round(self.to_commutation_hz(speed, unit) * 10)
         if not 1 <= speed_raw <= 32767:
             raise ValueError("Snelheid ligt buiten het bereik van het driverregister.")
-        self.apply_limits(speed, acceleration, unit)
+        pulses = float(self.pulses_per_revolution)
         current = self.position_counts()
-        target_counts = self.raw_zero + self.counts_from_value(
-            target, float(self.pulses_per_revolution), unit)
+        target_counts = self.raw_zero + self.counts_from_value(target, pulses, unit)
+        rounded_target = self.value_from_counts(target_counts - self.raw_zero, pulses, unit)
+        if target_counts == current and not math.isclose(target, rounded_target, abs_tol=1e-6):
+            step = self.value_from_counts(1, pulses, unit)
+            raise MoveTooSmall(
+                f"Deze beweging is te klein. De motor kan alleen in stappen van {step:.4g} {unit} "
+                f"bewegen en staat al op de dichtstbijzijnde stap ({rounded_target:.4g} {unit}).")
         if not -(1 << 31) <= target_counts < (1 << 31):
             raise ValueError("Doelpositie past niet in het 32-bit positie-register van de driver.")
+        self.apply_limits(speed, acceleration, unit)
         target_counts &= 0xFFFFFFFF
         self._write(0x0044, speed_raw)
         self._write(0x0045, 0)
         self._write(0x0046, target_counts >> 16)
         self._write(0x0047, target_counts & 0xFFFF)
-        return current
+        return current, rounded_target
 
     def stop(self):
         self._write(0x0040, 0)
