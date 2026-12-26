@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import struct
+from typing import NamedTuple
 
 import serial
 from serial.tools import list_ports
@@ -100,6 +101,20 @@ class RtuSerialClient:
         if response[:6] != request:
             return RtuResponse(error="Onverwacht antwoord op schrijfcommando")
         return RtuResponse(registers=[value])
+
+
+class Telemetry(NamedTuple):
+    position: float
+    speed: float
+    current_amps: float
+    fault_code: int
+    pwm_percent: float
+    bus_voltage: float
+    commutation_hz: float
+    move_finished: bool
+    stall_state: int  # 0 none, 1 stopped forward, 2 stopped backward
+    temperature: float
+    limit_levels: tuple  # input levels of SQ1 and SQ2
 
 
 class MotorController:
@@ -301,7 +316,7 @@ class MotorController:
         return self.value_from_counts(counts, float(self.pulses_per_revolution), unit)
 
     def telemetry(self, unit):
-        """Read position, speed, current, PWM, bus voltage, and fault in one request."""
+        """Read all live values (0x0020-0x0038) in one request."""
         registers = self._read(0x0020, 25)
         commutation_raw = registers[2]
         if commutation_raw & 0x8000:
@@ -326,7 +341,11 @@ class MotorController:
         position = self.value_from_counts(
             position_raw - self.raw_zero, float(self.pulses_per_revolution), unit)
         commutation_hz = commutation_raw * (1 if speed_flag == 1 else 0.1)
-        return position, speed, current_amps, fault_code, pwm_percent, bus_voltage, commutation_hz
+        temperature = registers[23] - (1 << 16) if registers[23] & 0x8000 else registers[23]
+        return Telemetry(
+            position, speed, current_amps, fault_code, pwm_percent, bus_voltage, commutation_hz,
+            move_finished=registers[3] == 1, stall_state=registers[18],
+            temperature=temperature * 0.1, limit_levels=(registers[12], registers[13]))
 
     def speed_configuration(self):
         """Return the driver speed calculation settings: motor poles and gear ratio."""

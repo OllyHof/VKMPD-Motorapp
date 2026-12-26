@@ -90,6 +90,11 @@ komt uit de actuele drivertelemetrie. De geselecteerde signalen delen één y-sc
 waarde van elke lijn staat rechts naast de grafiek. Rotatiesnelheid wordt aangeduid
 als rps.
 
+De positiekaart toont ook of de laatste beweging klaar is (0x0023), of de motor door een
+blokkering is gestopt (0x0032), de drivertemperatuur (0x0037) en de niveaus van de
+eindschakelaaringangen SQ1 en SQ2 (0x002C en 0x002D). De driver meldt een blokkering
+alleen als er een stoptijd bij blokkering is ingesteld (0x008E).
+
 De positiekaart toont ook actuele motorsnelheid, motorfasestroom en driverstatus.
 Snelheid komt uit register 0x0034 met de schaalvlag uit 0x0035; stroom komt uit
 register 0x0021 (0,01 A per stap); foutstatus komt uit 0x0033. Daarnaast toont de app

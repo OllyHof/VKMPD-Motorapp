@@ -258,6 +258,11 @@ class MotorApp:
         self.bus_voltage = tk.StringVar(value="— V")
         self.commutation_frequency = tk.StringVar(value="— Hz")
         self.driver_fault = tk.StringVar(value="Nog niet uitgelezen")
+        self.move_state = None  # None, "moving" or "stopped"
+        self.move_status = tk.StringVar(value="—")
+        self.stall_status = tk.StringVar(value="—")
+        self.driver_temperature = tk.StringVar(value="— °C")
+        self.limit_switches = tk.StringVar(value="—")
         self.baudrate = tk.StringVar(value="9600")
         self.parity = tk.StringVar(value="E")
         self.speed = tk.StringVar(value="18000")
@@ -413,6 +418,10 @@ class MotorApp:
         ttk.Label(fault_row, text="Driverstatus", style="Muted.TLabel").pack(side="left")
         self.driver_fault_label = ttk.Label(fault_row, textvariable=self.driver_fault, style="Section.TLabel")
         self.driver_fault_label.pack(side="left", padx=(6, 0))
+        self.move_status_label = self._status_row(position, "Beweging", self.move_status)
+        self.stall_label = self._status_row(position, "Blokkering", self.stall_status)
+        self._status_row(position, "Drivertemperatuur", self.driver_temperature)
+        self._status_row(position, "Eindschakelaars", self.limit_switches)
 
         motion_card = RoundedCard(left, "BEWEGING", padding=18)
         motion_card.pack(fill="x", pady=(0, 14))
@@ -575,6 +584,15 @@ class MotorApp:
         ttk.Label(footer, text="Gebruik fysieke begrenzing en houd de as vrij; de positielimiet geldt vanaf het nulpunt.", style="CanvasMuted.TLabel").pack(side="left", anchor="center")
         self._update_units()
 
+    @staticmethod
+    def _status_row(master, text, variable):
+        row = ttk.Frame(master, style="Card.TFrame")
+        row.pack(fill="x", pady=(5, 0))
+        ttk.Label(row, text=text, style="Muted.TLabel").pack(side="left")
+        label = ttk.Label(row, textvariable=variable, style="Section.TLabel")
+        label.pack(side="left", padx=(6, 0))
+        return label
+
     def _responsive_columns(self, event=None):
         width = event.width if event else self.columns.winfo_width()
         stacked = width < 860
@@ -606,28 +624,51 @@ class MotorApp:
     def _speed_symbol(self):
         return "rps" if self.units.get() == "rotaties" else f"{self._unit_symbol()}/s"
 
-    def _show_driver_telemetry(self, speed, current, fault_code, pwm_percent, bus_voltage, commutation_hz):
+    def _show_driver_telemetry(self, data):
+        fault_code = data.fault_code
         fault_names = {
             0: "Geen fout", 1: "Niet ingeleerd", 2: "Gestopt",
             3: "Hall-sensorfout", 4: "Doelsnelheid niet gehaald",
             5: "Spoelfout", 6: "Overstroom", 7: "Overtemperatuur",
             8: "Overspanning", 9: "Onderspanning",
         }
-        self.motor_speed.set(f"{speed:.2f} {self._speed_symbol()}")
-        self.motor_current.set(f"{current:.2f} A")
-        self.motor_pwm.set(f"{pwm_percent:.1f} %")
-        self.bus_voltage.set(f"{bus_voltage:.1f} V")
-        self.commutation_frequency.set(f"{commutation_hz:.1f} Hz")
+        self.motor_speed.set(f"{data.speed:.2f} {self._speed_symbol()}")
+        self.motor_current.set(f"{data.current_amps:.2f} A")
+        self.motor_pwm.set(f"{data.pwm_percent:.1f} %")
+        self.bus_voltage.set(f"{data.bus_voltage:.1f} V")
+        self.commutation_frequency.set(f"{data.commutation_hz:.1f} Hz")
         state = fault_names.get(fault_code, f"Onbekende status {fault_code}")
         self.driver_fault.set(f"{state} ({fault_code})")
         self.driver_fault_label.configure(
             foreground=COLORS["green"] if fault_code == 0 else COLORS["red"])
+        stalled = data.stall_state != 0
+        self.stall_status.set({0: "Niet geblokkeerd", 1: "Geblokkeerd bij vooruit draaien",
+                               2: "Geblokkeerd bij achteruit draaien"}.get(
+                                   data.stall_state, f"Onbekende status {data.stall_state}"))
+        self.stall_label.configure(foreground=COLORS["red" if stalled else "green"])
+        if self.move_state is None:
+            text, color = "Nog geen beweging gestart", "muted"
+        elif self.move_state == "stopped":
+            text, color = "Gestopt", "orange"
+        elif stalled:
+            text, color = "Onderbroken door blokkering", "red"
+        elif data.move_finished:
+            text, color = "Klaar", "green"
+        else:
+            text, color = "Bezig", "blue"
+        self.move_status.set(text)
+        self.move_status_label.configure(foreground=COLORS[color])
+        self.driver_temperature.set(f"{data.temperature:.1f} °C")
+        self.limit_switches.set(" · ".join(
+            f"{name} {'hoog' if level else 'laag'}"
+            for name, level in zip(("SQ1", "SQ2"), data.limit_levels)))
 
     def _read_chart_sample(self):
         try:
             self.controller.pulses_per_revolution = float(self.position_pulses_per_rev.get())
-            position, speed, current, fault_code, pwm_percent, bus_voltage, commutation_hz = self.controller.telemetry(self.units.get())
-            self._show_driver_telemetry(speed, current, fault_code, pwm_percent, bus_voltage, commutation_hz)
+            data = self.controller.telemetry(self.units.get())
+            self._show_driver_telemetry(data)
+            position = data.position
             now = time.monotonic()
             if self.chart_start_time is None:
                 self.chart_start_time = now
@@ -637,8 +678,8 @@ class MotorApp:
                 "time": now - self.chart_start_time,
                 "position": position,
                 "desired": self.desired_position,
-                "speed": speed,
-                "current": current,
+                "speed": data.speed,
+                "current": data.current_amps,
             })
             if len(self.chart_samples) > 300:
                 self.chart_samples.pop(0)
@@ -932,6 +973,7 @@ class MotorApp:
     def _connected(self, summary):
         """Shared start of a session, after connecting by hand or by scanning."""
         self.desired_position = None
+        self.move_state = None
         self.chart_samples.clear()
         self.chart_start_time = None
         alarm_note = self._initialize_alarm_setting()
@@ -987,8 +1029,9 @@ class MotorApp:
     def read_position(self, show_errors=True):
         try:
             self.controller.pulses_per_revolution = float(self.position_pulses_per_rev.get())
-            value, speed, current, fault_code, pwm_percent, bus_voltage, commutation_hz = self.controller.telemetry(self.units.get())
-            self._show_driver_telemetry(speed, current, fault_code, pwm_percent, bus_voltage, commutation_hz)
+            data = self.controller.telemetry(self.units.get())
+            self._show_driver_telemetry(data)
+            value = data.position
             symbol = {"graden": "°", "radialen": "rad", "rotaties": "rot"}[self.units.get()]
             self.position.set(f"{value:.3f} {symbol}")
             if self.desired_position is None:
@@ -1056,6 +1099,7 @@ class MotorApp:
             current = self.controller.move_to(self.target.get(), positive_limit, negative_limit,
                                               self.speed.get(), self.acceleration.get(), self.units.get())
             self.desired_position = float(self.target.get())
+            self.move_state = "moving"
             self.status.set(f"Positiecommando verzonden · huidige pulsen {current}")
             self._draw_chart()
         except Exception as exc:
@@ -1064,6 +1108,8 @@ class MotorApp:
     def stop(self):
         try:
             self.controller.stop()
+            if self.move_state:
+                self.move_state = "stopped"
             self.status.set("Normale stop verzonden")
         except Exception as exc:
             messagebox.showerror("Stop", str(exc))
