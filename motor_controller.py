@@ -140,6 +140,7 @@ class MotorController:
         self.raw_zero = 0
         self.zero_lost = False
         self.failed_requests = 0
+        self.learning = False
 
     @classmethod
     def radians_per_unit(cls, unit):
@@ -262,6 +263,8 @@ class MotorController:
     def _write(self, register, value):
         if not self.client:
             raise RuntimeError("Verbind eerst met de driver.")
+        if self.learning and register not in (0x0040, 0x00E1):
+            raise RuntimeError("De motor wordt ingeleerd. Wacht tot dat klaar is of stop de motor.")
         response = self.client.write_register(register, value & 0xFFFF, device_id=self.unit_id)
         self._check(response, "schrijffout", register)
 
@@ -430,7 +433,44 @@ class MotorController:
     def emergency_brake(self):
         self._write(0x0040, 1)
 
+    def is_moving(self):
+        """True while the driver outputs power or the Hall sensors see rotation."""
+        return any(self._read(0x0020, 3)[index] for index in (0, 2))
+
+    def is_learned(self):
+        return self._read(0x0075, 1)[0] == 1
+
+    def check_learning_allowed(self):
+        """Return the rated current in ampere, or raise when learning cannot start."""
+        if self._read(0x0076, 1)[0]:
+            raise RuntimeError("Inleren is in de driver uitgeschakeld (register 0x0076 is niet 0).")
+        if self._read(0x00E2, 1)[0] in (1, 2):
+            raise RuntimeError("De driver is al bezig met inleren.")
+        if self.is_moving():
+            raise RuntimeError("De motor staat niet stil. Stop de motor eerst.")
+        rated = self._read(0x006A, 1)[0] * 0.01
+        if rated <= 0:
+            raise RuntimeError("De nominale motorstroom (register 0x006A) staat op 0 A. Stel die eerst in.")
+        return rated
+
+    def start_learning(self):
+        self.check_learning_allowed()
+        # Set first: a lost reply does not mean that the driver ignored the command.
+        self.learning = True
+        self._write(0x00E1, 1)
+
+    def learning_state(self):
+        """Return (status, step); status 1 = learning, 2 = stopping, 3 = done, 4 = failed."""
+        status, step = self._read(0x00E2, 2)
+        return status, step
+
+    def end_learning(self):
+        """Close the learning command, as the manufacturer's own program does afterwards."""
+        self.learning = False
+        self._write(0x00E1, 0)
+
     def close(self):
+        self.learning = False
         if self.client:
             self.client.close()
             self.client = None

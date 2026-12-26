@@ -65,6 +65,18 @@ zoeken** doorzoekt alle COM-poorten en verbindt zodra de driver is gevonden.
 - Stel de driver en motorstroom in volgens hun handleidingen. De motor is nominaal
   4,8 A; verander stroomlimieten alleen als je weet wat de motor en voeding aankunnen.
 
+## Motor inleren
+
+Een nieuwe motor moet één keer worden ingeleerd, en opnieuw na het omwisselen van motor- of
+Hall-draden. Koppel de motor los van de belasting, zorg dat de as vrij kan draaien en
+controleer de nominale stroom (register `0x006A`). Klik dan op **Motor inleren…** en bevestig
+deze drie punten. De app schrijft `0x00E1` = 1, volgt de voortgang via `0x00E2` en `0x00E3`
+en controleert daarna register `0x0075`. Andere opdrachten zijn zolang geblokkeerd.
+
+De handleiding vermeldt niet of het resultaat een herstart overleeft en of een stopcommando
+het inleren afbreekt. Controleer na een herstart of er nog **Ingeleerd** staat, en houd de
+voedingsschakelaar bij de hand.
+
 ## Stoppen
 
 **STOP MOTOR** stuurt een normale stop. **NOODREM** stuurt het noodremcommando van de driver

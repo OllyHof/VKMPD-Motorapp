@@ -263,6 +263,8 @@ class MotorApp:
         self.stall_status = tk.StringVar(value="—")
         self.driver_temperature = tk.StringVar(value="— °C")
         self.limit_switches = tk.StringVar(value="—")
+        self.learn_job = None
+        self.learn_status = tk.StringVar(value="Verbind eerst met de driver")
         self.baudrate = tk.StringVar(value="9600")
         self.parity = tk.StringVar(value="E")
         self.speed = tk.StringVar(value="18000")
@@ -438,7 +440,7 @@ class MotorApp:
         ttk.Label(motion, text="De as kan direct bewegen. Houd de as vrij en begin met lage limieten.", style="Muted.TLabel", wraplength=450).pack(anchor="w", pady=(14, 0))
 
         register_card = RoundedCard(left, "MODBUS-REGISTERS", padding=18)
-        register_card.pack(fill="x")
+        register_card.pack(fill="x", pady=(0, 14))
         register = register_card.content
         ttk.Label(register, text="Lees een holdingregister of schrijf een 16-bit waarde.",
                   style="Muted.TLabel", wraplength=450).pack(anchor="w", pady=(3, 8))
@@ -462,6 +464,18 @@ class MotorApp:
         ttk.Label(register, textvariable=self.register_read_result, style="Muted.TLabel").pack(anchor="w", pady=(8, 0))
         ttk.Label(register, text="Let op: een register schrijven kan motorbeweging of een wijziging van driverinstellingen veroorzaken.",
                   style="Muted.TLabel", wraplength=450).pack(anchor="w", pady=(8, 0))
+
+        learn_card = RoundedCard(left, "MOTOR INLEREN", padding=18)
+        learn_card.pack(fill="x")
+        learn = learn_card.content
+        ttk.Label(learn, text="Nodig bij een nieuwe motor of na het omwisselen van motor- of Hall-draden. "
+                              "De motor draait tijdens het inleren.",
+                  style="Muted.TLabel", wraplength=450).pack(anchor="w", pady=(0, 8))
+        self.learn_label = ttk.Label(learn, textvariable=self.learn_status, style="Section.TLabel", wraplength=450)
+        self.learn_label.pack(anchor="w", pady=(0, 10))
+        self.learn_button = PillButton(learn, "Motor inleren…", self.start_learning,
+                                       color="purple", height=36)
+        self.learn_button.pack(anchor="w")
 
         limits_card = RoundedCard(right, "SNELHEID & VERSNELLING", padding=18)
         limits_card.pack(fill="x", pady=(0, 14))
@@ -932,11 +946,17 @@ class MotorApp:
     def _poll_position(self):
         self.poll_job = None
         if self.auto_update.get():
-            self._read_chart_sample()
+            if not self.controller.learning:
+                self._read_chart_sample()
             self._schedule_position_poll()
 
+    def _learning_blocks(self, title):
+        if self.controller.learning:
+            messagebox.showinfo(title, "De motor wordt ingeleerd. Wacht tot dat klaar is of stop de motor.")
+        return self.controller.learning
+
     def scan_ports(self):
-        if self.scanning:
+        if self.scanning or self._learning_blocks("Driver zoeken"):
             return
         try:
             ports = MotorController.available_ports()
@@ -982,6 +1002,7 @@ class MotorApp:
         alarm_note = self._initialize_alarm_setting()
         note = self._speed_config_note()
         self.status.set(f"{summary} · nulpunt = huidige positie{note}{alarm_note}")
+        self._show_learned_flag()
         self.read_position()
         self._schedule_position_poll()
 
@@ -995,6 +1016,8 @@ class MotorApp:
         return ""
 
     def connect(self):
+        if self._learning_blocks("Verbinding"):
+            return
         try:
             address = int(self.address.get())
             self.controller.baudrate = int(self.baudrate.get())
@@ -1119,7 +1142,145 @@ class MotorApp:
     def emergency_brake(self):
         self._send_stop(self.controller.emergency_brake, "Noodrem verzonden", "Noodrem")
 
+    def _show_learned_flag(self):
+        try:
+            learned = self.controller.is_learned()
+            self._set_learn_status("Ingeleerd" if learned else "Nog niet ingeleerd",
+                                   "green" if learned else "orange")
+        except Exception as exc:
+            self._set_learn_status(f"Status niet uitleesbaar: {exc}", "red")
+
+    def _set_learn_status(self, text, color):
+        self.learn_status.set(text)
+        self.learn_label.configure(foreground=COLORS[color])
+
+    def start_learning(self):
+        if self._learning_blocks("Motor inleren"):
+            return
+        try:
+            rated = self.controller.check_learning_allowed()
+            if not self._confirm_learning(rated):
+                return
+            self.controller.start_learning()
+        except Exception as exc:
+            if self.controller.learning:
+                self._abort_learning(str(exc))
+            else:
+                messagebox.showerror("Motor inleren", str(exc))
+            return
+        self.move_state = None
+        self.learn_button.configure(state="disabled")
+        self._set_learn_status("Inleren gestart…", "blue")
+        self.status.set("Motor wordt ingeleerd · STOP MOTOR breekt af")
+        self.learn_started = self.learn_last_answer = time.monotonic()
+        self.learn_seen_busy = False
+        self.learn_job = self.root.after(250, self._poll_learning)
+
+    def _confirm_learning(self, rated):
+        """Ask for each safety condition; learning can only start when all are ticked."""
+        dialog = tk.Toplevel(self.root, bg=COLORS["card"], padx=22, pady=18)
+        dialog.title("Motor inleren")
+        dialog.resizable(False, False)
+        dialog.transient(self.root)
+        ttk.Label(dialog, text="De motor gaat draaien. Controleer eerst:", style="Section.TLabel").pack(anchor="w", pady=(0, 10))
+        current = f"{rated:.2f}".replace(".", ",")
+        checks = [tk.BooleanVar(dialog, value=False) for _ in range(3)]
+        accepted = tk.BooleanVar(dialog, value=False)
+
+        def accept():
+            accepted.set(True)
+            dialog.destroy()
+
+        def update():
+            start.configure(state="normal" if all(check.get() for check in checks) else "disabled")
+
+        for check, text in zip(checks, (
+                "De motor is losgekoppeld van de belasting",
+                "De as kan vrij draaien en niemand raakt hem aan",
+                f"De nominale stroom van de motor is {current} A (register 0x006A)")):
+            ttk.Checkbutton(dialog, text=text, variable=check, command=update).pack(anchor="w", pady=3)
+        ttk.Label(dialog, text="Klopt de stroom niet? Annuleer en pas eerst register 0x006A aan (0,01 A per stap).",
+                  style="Muted.TLabel", wraplength=420).pack(anchor="w", pady=(8, 14))
+        buttons = ttk.Frame(dialog, style="Card.TFrame")
+        buttons.pack(fill="x")
+        start = PillButton(buttons, "Start inleren", accept, color="purple", height=36)
+        start.pack(side="right")
+        PillButton(buttons, "Annuleren", dialog.destroy, height=36).pack(side="right", padx=(0, 8))
+        update()
+        dialog.grab_set()
+        self.root.wait_window(dialog)
+        return accepted.get()
+
+    def _poll_learning(self):
+        self.learn_job = None
+        now = time.monotonic()
+        try:
+            status, step = self.controller.learning_state()
+            self.learn_last_answer = now
+        except Exception as exc:
+            if now - self.learn_last_answer > 20:
+                self._abort_learning(f"De driver antwoordt niet meer: {exc}")
+                return
+            status, step = None, 0
+        elapsed = now - self.learn_started
+        if status in (1, 2):
+            self.learn_seen_busy = True
+            self._set_learn_status(f"Bezig met inleren · stap {step} · {elapsed:.0f} s", "blue")
+        # A result seen in the first seconds can still belong to an earlier run.
+        if status in (3, 4) and (self.learn_seen_busy or elapsed > 3):
+            self._finish_learning(status == 3)
+            return
+        if status == 0 and elapsed > 5:
+            self._abort_learning("De driver is niet met inleren begonnen of is ermee gestopt.")
+            return
+        if elapsed > 180:
+            self._abort_learning("Het inleren duurde langer dan 3 minuten.")
+            return
+        self.learn_job = self.root.after(250, self._poll_learning)
+
+    def _finish_learning(self, success):
+        self.learn_button.configure(state="normal")
+        try:
+            self.controller.end_learning()
+            learned = self.controller.is_learned()
+            self.set_zero()
+        except Exception as exc:
+            self._set_learn_status(f"Resultaat niet gecontroleerd: {exc}", "red")
+            return
+        if success and learned:
+            self._set_learn_status("Inleren gelukt", "green")
+            messagebox.showinfo("Motor inleren", "Inleren gelukt. De huidige positie is het nieuwe nulpunt.\n\n"
+                                "Zet de driver een keer uit en aan en verbind opnieuw. Staat er dan niet meer "
+                                "‘Ingeleerd’, dan bewaart de driver het resultaat niet vanzelf.")
+        else:
+            self._set_learn_status("Inleren mislukt", "red")
+            messagebox.showerror("Motor inleren", "Inleren mislukt. Controleer de motor- en Hall-draden, de voeding "
+                                 "en de nominale stroom, en probeer het opnieuw.")
+
+    def _abort_learning(self, reason):
+        """End learning without a result. The motor may still turn, so say so."""
+        if self.learn_job is not None:
+            self.root.after_cancel(self.learn_job)
+            self.learn_job = None
+        self.learn_button.configure(state="normal")
+        for command in (self.controller.stop, self.controller.end_learning):
+            try:
+                command()
+            except Exception:
+                pass  # The message below already tells the user to check the motor.
+        self.controller.zero_lost = True
+        self._set_learn_status("Inleren afgebroken", "red")
+        messagebox.showwarning("Motor inleren", f"{reason}\n\nEr is een stopcommando verstuurd, maar het is niet "
+                               "bekend of dat inleren altijd afbreekt. Schakel de voeding uit als de motor nog draait.")
+
     def _send_stop(self, command, message, title):
+        if self.controller.learning:
+            try:
+                command()
+            except Exception:
+                pass  # _abort_learning sends a stop again and warns the user.
+            self._abort_learning("Het inleren is op jouw verzoek gestopt.")
+            return
         try:
             command()
             if self.move_state:
@@ -1129,6 +1290,11 @@ class MotorApp:
             messagebox.showerror(title, str(exc))
 
     def close(self):
+        if self.controller.learning:
+            if not messagebox.askyesno("Motor inleren", "De motor wordt nog ingeleerd. Stoppen en de app sluiten?"):
+                return
+            if self.controller.learning:  # It may have finished while the question was open.
+                self._abort_learning("Het inleren is gestopt omdat je de app sluit.")
         if self.poll_job is not None:
             self.root.after_cancel(self.poll_job)
             self.poll_job = None
