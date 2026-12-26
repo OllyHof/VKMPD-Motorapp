@@ -8,7 +8,7 @@ from typing import NamedTuple
 import serial
 from serial.tools import list_ports
 
-from driver_settings import GROUPS, setting_blocks
+from driver_settings import BY_ADDRESS, GROUPS, setting_blocks
 
 DEFAULT_BAUD = 9600
 MOTOR_POLES = 8
@@ -128,6 +128,7 @@ class MotorController:
     PID_REGISTERS = {
         "Snelheidsregeling": (0x00C0, ((0.001, 1.0), (0.001, 1.0), (0.001, 1.0))),
         "Positieregeling": (0x00C6, ((0.1, 100.0), (0.001, 1.0), (0.001, 1.0))),
+        "Positie vasthouden": (0x00BA, ((0.1, 100.0), (0.001, 1.0), (0.001, 1.0))),
     }
 
     def __init__(self, pulses_per_revolution=24):
@@ -142,6 +143,8 @@ class MotorController:
         self.zero_lost = False
         self.failed_requests = 0
         self.learning = False
+        self.comm_timeout = 0.0  # seconds without messages before the driver stops; 0 = off
+        self.comm_timeout_stale = False
 
     @classmethod
     def radians_per_unit(cls, unit):
@@ -207,6 +210,7 @@ class MotorController:
                                 self.client.connection.write_timeout = 0.5
                                 identity = self._read(0x0000, 1)[0]
                                 self.set_zero()
+                                self.refresh_comm_timeout()
                                 return port, baud, address, parity, stopbits, identity
                         except Exception:
                             if self.client is client:
@@ -234,6 +238,7 @@ class MotorController:
             # The driver keeps its own pulse counter. Without this, the first move would
             # also travel the full distance to that counter's origin.
             self.set_zero()
+            self.refresh_comm_timeout()
         except Exception:
             self.close()
             raise
@@ -242,6 +247,8 @@ class MotorController:
     def _check(self, response, action, register):
         """Raise on failure and notice when the driver stopped answering."""
         if not response.isError():
+            if self.failed_requests >= 2:
+                self.comm_timeout_stale = True  # A restarted driver uses its stored value again.
             self.failed_requests = 0
             return
         if response.answered:
@@ -268,6 +275,23 @@ class MotorController:
             raise RuntimeError("De motor wordt ingeleerd. Wacht tot dat klaar is of stop de motor.")
         response = self.client.write_register(register, value & 0xFFFF, device_id=self.unit_id)
         self._check(response, "schrijffout", register)
+        if register == 0x0095:
+            self.comm_timeout = value * 0.1
+
+    def refresh_comm_timeout(self):
+        try:
+            self.comm_timeout = self._read(0x0095, 1)[0] * 0.1
+        except ModbusError as exc:
+            if not exc.answered:
+                raise
+            self.comm_timeout = 0.0
+        self.comm_timeout_stale = False
+
+    def keep_alive(self):
+        """Send a harmless read, so the driver does not stop on lost communication."""
+        self._read(0x0023, 1)
+        if self.comm_timeout_stale:
+            self.refresh_comm_timeout()
 
     def write_register(self, register, value):
         """Write one user-selected holding register after validating its 16-bit range."""
@@ -288,7 +312,7 @@ class MotorController:
         try:
             start, _ranges = self.PID_REGISTERS[mode]
         except KeyError as exc:
-            raise ValueError("Kies snelheidsregeling of positieregeling.") from exc
+            raise ValueError("Kies een regelkring.") from exc
         words = self._read(start, 6)
         values = []
         for offset in (0, 2, 4):
@@ -304,7 +328,7 @@ class MotorController:
         try:
             start, ranges = self.PID_REGISTERS[mode]
         except KeyError as exc:
-            raise ValueError("Kies snelheidsregeling of positieregeling.") from exc
+            raise ValueError("Kies een regelkring.") from exc
         values = tuple(float(value) for value in (p, i, d))
         for name, value, (minimum, maximum) in zip(("P", "I", "D"), values, ranges):
             if not math.isfinite(value) or not minimum <= value <= maximum:
@@ -326,6 +350,8 @@ class MotorController:
     def telemetry(self, unit):
         """Read all live values (0x0020-0x0038) in one request."""
         registers = self._read(0x0020, 25)
+        if self.comm_timeout_stale:
+            self.refresh_comm_timeout()
         commutation_raw = registers[2]
         if commutation_raw & 0x8000:
             commutation_raw -= 1 << 16
@@ -487,6 +513,48 @@ class MotorController:
                 failed.append(setting)
         return failed
 
+    def apply_settings(self, wanted):
+        """Write the differences in {address: raw}; return (changed, not taken over)."""
+        for address, raw in wanted.items():
+            setting = BY_ADDRESS[address]
+            if not setting.in_range(raw):
+                raise ValueError(f"{setting.name} moet tussen {setting.text(setting.encode(setting.low))} "
+                                 f"en {setting.text(setting.encode(setting.high))} liggen.")
+        if 0 < wanted.get(0x0095, 0) < 10:
+            raise ValueError("Stoptijd bij verbindingsverlies moet 0 (uit) of minimaal 1 s zijn, "
+                             "anders kan een korte vertraging de motor al stoppen.")
+        changes = [(BY_ADDRESS[address], raw) for address, raw in wanted.items()
+                   if self.read_setting(BY_ADDRESS[address]) != raw]
+        changed = {setting.address for setting, _raw in changes}
+        if changed & {0x006A, 0x0078}:
+            rated = wanted.get(0x006A, self._read(0x006A, 1)[0])
+            holding = wanted.get(0x0078, self._read(0x0078, 1)[0])
+            if holding and holding * 2 >= rated:
+                raise ValueError(
+                    f"De houdstroom ({BY_ADDRESS[0x0078].text(holding)}) moet lager zijn dan de helft van de "
+                    f"nominale motorstroom ({BY_ADDRESS[0x006A].text(rated)}), anders kan de motor verbranden.")
+        if 0x0080 in changed and self.is_moving():
+            raise RuntimeError("Stop de motor voordat je de eindschakelaars aanpast.")
+        return changed, self.write_settings(changes)
+
+    def deceleration(self, unit):
+        return self._read(0x0053, 1)[0] / 10 / self.to_commutation_hz(1, unit)
+
+    def apply_deceleration(self, value, unit):
+        """Set the deceleration now and as default; return the value the driver uses."""
+        value = float(value)
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("Vertraging moet positief zijn.")
+        raw = round(self.to_commutation_hz(value, unit) * 10)
+        if not 1 <= raw <= 65535:
+            maximum = 6553.5 / self.to_commutation_hz(1, unit)
+            raise ValueError(f"Vertraging moet hoger dan 0 en maximaal {maximum:.6g} {unit}/s² zijn.")
+        if raw > self._read(0x0064, 1)[0]:
+            self._write(0x0064, raw)
+        self._write(0x0065, raw)
+        self._write(0x0053, raw)
+        return self.deceleration(unit)
+
     def store_groups(self, groups):
         """Store the current values of these setting groups in the driver's memory."""
         connection = self.client.connection if self.client else None
@@ -538,6 +606,7 @@ class MotorController:
 
     def close(self):
         self.learning = False
+        self.comm_timeout = 0.0
         if self.client:
             self.client.close()
             self.client = None

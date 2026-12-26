@@ -14,7 +14,8 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
 
-from driver_settings import (BackupStore, backup_values, compare, make_backup, parse_backup)
+from driver_settings import (BY_ADDRESS, BackupStore, backup_values, compare, make_backup,
+                             parse_backup)
 
 IMPORT_NAMES = {"pyserial": "serial"}
 COLORS = {
@@ -24,6 +25,18 @@ COLORS = {
     "blue_dark": "#4385DD", "green": "#65E0B6", "purple": "#B99AFF",
     "orange": "#F0B572", "red": "#FF687D", "soft_blue": "#1C2C43",
 }
+MOTOR_RATED_CURRENT = 480  # 57BSA79-36-01: 4.8 A, in steps of 0.01 A
+PROTECTION_FIELDS = (
+    (0x006A, "Nominale motorstroom"),
+    (0x006B, "Maximale belastingsstroom"),
+    (0x006C, "Maximale remstroom"),
+    (0x008E, "Stoptijd bij blokkering (0 = uit)"),
+    (0x0095, "Stoptijd bij verbindingsverlies (0 = uit)"),
+)
+LIMIT_SWITCH_MODES = (
+    "Actief bij laag niveau", "Actief bij hoog niveau", "Actief bij dalende flank",
+    "Actief bij stijgende flank", "Uitgeschakeld",
+)
 
 
 def _rounded_polygon(canvas, x1, y1, x2, y2, radius, fill, outline=""):
@@ -279,8 +292,12 @@ class MotorApp:
         self.pid_mode = tk.StringVar(value="Snelheidsregeling")
         self.pid_values = {
             mode: [tk.StringVar() for _ in range(3)]
-            for mode in ("Snelheidsregeling", "Positieregeling")
+            for mode in ("Snelheidsregeling", "Positieregeling", "Positie vasthouden")
         }
+        self.setting_values = {
+            address: tk.StringVar() for address in (*dict(PROTECTION_FIELDS), 0x0078)}
+        self.limit_switch_mode = tk.StringVar()
+        self.deceleration = tk.StringVar()
         self.target = tk.StringVar(value="10")
         self.raw_register_address = tk.StringVar()
         self.raw_register_value = tk.StringVar()
@@ -539,6 +556,31 @@ class MotorApp:
         PillButton(limits, "Limieten toepassen", self.apply_limits, color="purple",
                    height=36).pack(anchor="e", pady=(4, 0))
 
+        protection_card = RoundedCard(right, "MOTORBEVEILIGING", padding=18)
+        protection_card.pack(fill="x", pady=(0, 14))
+        protection = protection_card.content
+        for address, label in PROTECTION_FIELDS:
+            self._setting_row(protection, label, address)
+        ttk.Label(protection, text="Bij verbindingsverlies stopt de motor vanzelf. De app blijft daarvoor "
+                                   "berichten sturen, ook als live verversen uit staat.",
+                  style="Muted.TLabel", wraplength=390).pack(anchor="w", pady=(8, 0))
+        self._setting_buttons(protection, lambda: self.apply_settings(tuple(dict(PROTECTION_FIELDS))))
+
+        holding_card = RoundedCard(right, "REMMEN, VASTHOUDEN & EINDSCHAKELAARS", padding=18)
+        holding_card.pack(fill="x", pady=(0, 14))
+        holding = holding_card.content
+        self.decel_unit_label = self._setting_row(holding, "Vertraging", None, self.deceleration)
+        self._setting_row(holding, "Houdstroom", 0x0078)
+        limit_row = ttk.Frame(holding, style="Card.TFrame")
+        limit_row.pack(fill="x", pady=2)
+        ttk.Label(limit_row, text="Eindschakelaars").pack(side="left")
+        ttk.Combobox(limit_row, textvariable=self.limit_switch_mode, values=LIMIT_SWITCH_MODES,
+                     state="readonly", width=23).pack(side="right")
+        ttk.Label(holding, text="Houd de houdstroom lager dan de helft van de nominale stroom. De regeling bij het "
+                                "vasthouden stel je in bij PID-regeling, onder ‘Positie vasthouden’.",
+                  style="Muted.TLabel", wraplength=390).pack(anchor="w", pady=(8, 0))
+        self._setting_buttons(holding, self.apply_holding)
+
         pid_card = RoundedCard(right, "PID-REGELING", padding=18)
         pid_card.pack(fill="x", pady=(0, 14))
         pid = pid_card.content
@@ -562,7 +604,7 @@ class MotorApp:
                    foreground="blue", height=34).pack(side="left")
         PillButton(pid_actions, "Pas PID toe", self.apply_pid, color="purple",
                    height=34).pack(side="right")
-        ttk.Label(pid, text="Bereik: snelheids-P 0,001–1; positie-P 0,1–100; I en D 0,001–1. Pas gains voorzichtig aan.",
+        ttk.Label(pid, text="Bereik: snelheids-P 0,001–1; P bij positie en vasthouden 0,1–100; I en D 0,001–1. Pas gains voorzichtig aan.",
                   style="Muted.TLabel", wraplength=390).pack(anchor="w", pady=(8, 0))
 
         setup_card = RoundedCard(right, "NULPUNT & VERVERSEN", padding=18)
@@ -634,6 +676,22 @@ class MotorApp:
         footer.pack(fill="x", pady=(14, 0))
         ttk.Label(footer, text="Gebruik fysieke begrenzing en houd de as vrij; de positielimiet geldt vanaf het nulpunt.", style="CanvasMuted.TLabel").pack(side="left", anchor="center")
         self._update_units()
+
+    def _setting_row(self, master, text, address, variable=None):
+        row = ttk.Frame(master, style="Card.TFrame")
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text=text).pack(side="left")
+        unit = ttk.Label(row, text=BY_ADDRESS[address].unit if address else "", style="Muted.TLabel", width=5)
+        unit.pack(side="right", padx=(6, 0))
+        ttk.Entry(row, textvariable=variable or self.setting_values[address], width=11).pack(side="right")
+        return unit
+
+    def _setting_buttons(self, master, apply):
+        row = ttk.Frame(master, style="Card.TFrame")
+        row.pack(fill="x", pady=(10, 0))
+        PillButton(row, "Lees uit driver", self.read_driver_fields, color="surface",
+                   foreground="blue", height=34).pack(side="left")
+        PillButton(row, "Toepassen", apply, color="purple", height=34).pack(side="right")
 
     @staticmethod
     def _status_row(master, text, variable):
@@ -884,7 +942,7 @@ class MotorApp:
         if new_unit != self.last_unit:
             factor = radians_per_unit(self.last_unit) / radians_per_unit(new_unit)
             for variable in (self.target, self.speed, self.acceleration, self.travel_limit,
-                             self.positive_limit, self.negative_limit):
+                             self.positive_limit, self.negative_limit, self.deceleration):
                 try:
                     variable.set(f"{float(variable.get()) * factor:.6g}")
                 except ValueError:
@@ -906,6 +964,7 @@ class MotorApp:
         self.max_accel_value = max_accel
         self.speed_unit_label.configure(text=f"Snelheid ({self._speed_symbol()})")
         self.accel_unit_label.configure(text=f"Versnelling ({symbol}/s²)")
+        self.decel_unit_label.configure(text=f"{symbol}/s²")
         if hasattr(self, "chart_checkbuttons"):
             self.chart_checkbuttons["position"].configure(text=f"Positie ({symbol})")
             self.chart_checkbuttons["desired"].configure(text=f"Gewenst ({symbol})")
@@ -1030,6 +1089,92 @@ class MotorApp:
         for variables in self.pid_values.values():
             for variable in variables:
                 variable.set("")
+        self._load_driver_fields()
+        self._restart_polling()
+
+    def read_driver_fields(self):
+        if self._load_driver_fields():
+            self.status.set("Instellingen uit de driver gelezen")
+
+    def _load_driver_fields(self):
+        """Fill the protection, holding and deceleration fields from the driver."""
+        try:
+            for address, variable in self.setting_values.items():
+                setting = BY_ADDRESS[address]
+                raw = self.controller.read_setting(setting)
+                variable.set(f"{setting.decode(raw) * setting.scale:.6g}".replace(".", ","))
+            mode = self.controller.read_setting(BY_ADDRESS[0x0080])
+            self.limit_switch_mode.set(LIMIT_SWITCH_MODES[mode] if mode < len(LIMIT_SWITCH_MODES) else "")
+            self.deceleration.set(f"{self.controller.deceleration(self.units.get()):.6g}")
+            return True
+        except Exception as exc:
+            self.status.set(f"Driverinstellingen niet uitleesbaar: {exc}")
+            return False
+
+    def _setting_input(self, address):
+        setting = BY_ADDRESS[address]
+        try:
+            number = float(self.setting_values[address].get().strip().replace(",", "."))
+            return round(number / setting.scale)
+        except (ValueError, OverflowError) as exc:
+            raise ValueError(f"Vul een geldig getal in bij {setting.name}.") from exc
+
+    def apply_settings(self, addresses, extra=None, title="Motorbeveiliging"):
+        """Apply the entered values; return True on success. Nothing is stored yet."""
+        try:
+            wanted = {address: self._setting_input(address) for address in addresses}
+            wanted.update(extra or {})
+            highest = max(wanted.get(0x006A, 0), wanted.get(0x006B, 0))
+            amps = BY_ADDRESS[0x006A].text
+            if highest > MOTOR_RATED_CURRENT and not messagebox.askyesno(
+                    title, f"De motor is gemaakt voor {amps(MOTOR_RATED_CURRENT)}. Met {amps(highest)} "
+                           "kan hij te heet worden. Toch instellen?"):
+                return False
+            changed, failed = self.controller.apply_settings(wanted)
+            self._settings_applied(changed, failed, title)
+            return not failed
+        except Exception as exc:
+            messagebox.showerror(title, str(exc))
+            return False
+
+    def _settings_applied(self, changed, failed, title):
+        self._load_driver_fields()
+        self._restart_polling()
+        if failed:
+            names = ", ".join(setting.name for setting in failed)
+            messagebox.showwarning(title, f"De driver heeft dit niet overgenomen: {names}.")
+        elif changed:
+            self.status.set("Toegepast · geldt tot de driver opnieuw start")
+        else:
+            self.status.set("De driver had deze instellingen al")
+
+    def apply_holding(self):
+        title = "Remmen, vasthouden en eindschakelaars"
+        extra = {}
+        if self.limit_switch_mode.get() in LIMIT_SWITCH_MODES:
+            extra[0x0080] = LIMIT_SWITCH_MODES.index(self.limit_switch_mode.get())
+        try:
+            text = self.deceleration.get().strip().replace(",", ".")
+            wanted = float(text)
+            before = f"{self.controller.deceleration(self.units.get()):.6g}"
+            if extra.get(0x0080) == 4 and self.controller.read_register(0x0080) != 4 and not messagebox.askyesno(
+                    title, "De eindschakelaars stoppen de motor dan niet meer. Toch uitschakelen?"):
+                return
+        except ValueError:
+            messagebox.showerror(title, "Vul een geldig getal in bij Vertraging.")
+            return
+        except Exception as exc:
+            messagebox.showerror(title, str(exc))
+            return
+        if not self.apply_settings((0x0078,), extra, title) or f"{wanted:.6g}" == before:
+            return
+        try:
+            actual = self.controller.apply_deceleration(wanted, self.units.get())
+            self.deceleration.set(f"{actual:.6g}")
+            note = "" if math.isclose(actual, wanted, rel_tol=0.01) else " · de driver heeft de vertraging begrensd"
+            self.status.set(f"Toegepast · geldt tot de driver opnieuw start{note}")
+        except Exception as exc:
+            messagebox.showerror(title, str(exc))
 
     def _confirm_restore(self, changes, skipped):
         """Show what a restore changes; return True when the user accepts it."""
@@ -1108,15 +1253,18 @@ class MotorApp:
             messagebox.showerror("Back-up verwijderen", str(exc))
 
     def _toggle_polling(self):
-        if not self.auto_update.get():
-            if self.poll_job is not None:
-                self.root.after_cancel(self.poll_job)
-                self.poll_job = None
-        elif self.controller.client:
-            self._schedule_position_poll()
+        self._restart_polling()
+
+    def _restart_polling(self):
+        if self.poll_job is not None:
+            self.root.after_cancel(self.poll_job)
+            self.poll_job = None
+        self._schedule_position_poll()
 
     def _schedule_position_poll(self):
-        if not self.controller.client or not self.auto_update.get() or self.poll_job is not None:
+        timeout = self.controller.comm_timeout
+        if (not self.controller.client or self.poll_job is not None
+                or not (self.auto_update.get() or timeout)):
             return
         try:
             interval = int(self.poll_interval.get())
@@ -1125,6 +1273,9 @@ class MotorApp:
         except ValueError:
             interval = 500
             self.poll_interval.set("500")
+        if timeout:
+            # The driver stops the motor when it hears nothing for this long.
+            interval = max(50, min(interval, int(timeout * 1000 / 3)))
         self.poll_job = self.root.after(interval, self._poll_position)
 
     def _poll_position(self):
@@ -1132,7 +1283,12 @@ class MotorApp:
         if self.auto_update.get():
             if not self.controller.learning:
                 self._read_chart_sample()
-            self._schedule_position_poll()
+        elif not self.controller.learning:
+            try:
+                self.controller.keep_alive()
+            except Exception as exc:
+                self.status.set(f"Verbinding met de driver mislukt: {exc}")
+        self._schedule_position_poll()
 
     def _learning_blocks(self, title):
         if self.controller.learning:
@@ -1187,6 +1343,7 @@ class MotorApp:
         note = self._speed_config_note()
         self.status.set(f"{summary} · nulpunt = huidige positie{note}{alarm_note}")
         self._show_learned_flag()
+        self._load_driver_fields()
         self.read_position()
         self._schedule_position_poll()
 
@@ -1284,6 +1441,7 @@ class MotorApp:
             register = int(address_text, 16 if address_text.lower().startswith("0x") else 10)
             value = int(value_text, 16 if value_text.lower().startswith("0x") else 10)
             self.controller.write_register(register, value)
+            self._restart_polling()
             self.status.set(f"Register geschreven · 0x{register:04X} ← 0x{value:04X} ({value})")
         except Exception as exc:
             messagebox.showerror("Register schrijven", str(exc))
@@ -1383,7 +1541,7 @@ class MotorApp:
                 "De as kan vrij draaien en niemand raakt hem aan",
                 f"De nominale stroom van de motor is {current} A (register 0x006A)")):
             ttk.Checkbutton(dialog, text=text, variable=check, command=update).pack(anchor="w", pady=3)
-        ttk.Label(dialog, text="Klopt de stroom niet? Annuleer en pas eerst register 0x006A aan (0,01 A per stap).",
+        ttk.Label(dialog, text="Klopt de stroom niet? Annuleer en pas hem eerst aan bij Motorbeveiliging.",
                   style="Muted.TLabel", wraplength=420).pack(anchor="w", pady=(8, 14))
         buttons = ttk.Frame(dialog, style="Card.TFrame")
         buttons.pack(fill="x")

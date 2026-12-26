@@ -39,7 +39,7 @@ In **Snelheid & Versnelling** worden waarden boven de getoonde driverlimiet bij
 verlaten van het invoerveld automatisch teruggezet naar het maximum. De app doet
 dit ook voordat een limiet of beweging wordt verstuurd.
 
-Onder **PID-regeling** kun je de snelheids- of positieregeling kiezen. Met **Lees
+Onder **PID-regeling** kun je de snelheidsregeling, de positieregeling of het vasthouden kiezen. Met **Lees
 uit driver** haal je de huidige P-, I- en D-gains op; **Pas PID toe** schrijft de
 ingevulde gains naar de driver. De app controleert de bereiken uit de handleiding:
 snelheids-P 0,001–1, positie-P 0,1–100 en I/D 0,001–1. PID-gains beïnvloeden de
@@ -77,6 +77,24 @@ en controleert daarna register `0x0075`. Andere opdrachten zijn zolang geblokkee
 De handleiding vermeldt niet of het resultaat een herstart overleeft en of een stopcommando
 het inleren afbreekt. Controleer na een herstart of er nog **Ingeleerd** staat, en houd de
 voedingsschakelaar bij de hand.
+
+## Motorbeveiliging, remmen en vasthouden
+
+Bij **Motorbeveiliging** stel je de nominale, maximale en remstroom in (`0x006A`–`0x006C`),
+de stoptijd bij blokkering (`0x008E`) en de stoptijd bij verbindingsverlies (`0x0095`). Boven
+de 4,8 A van de motor vraagt de app om bevestiging. Met een stoptijd bij verbindingsverlies
+stopt de driver de motor als er geen berichten meer komen, bijvoorbeeld door een losse kabel
+of een vastgelopen pc. De app blijft daarvoor vaak genoeg berichten sturen, ook als live
+verversen uit staat.
+
+Daaronder stel je de vertraging in (`0x0053` nu, `0x0065` als standaard en zo nodig het
+maximum `0x0064`), de houdstroom (`0x0078`) en de werking van de eindschakelaars (`0x0080`).
+De houdstroom moet volgens de handleiding lager zijn dan de helft van de nominale stroom; de
+app bewaakt dat. Test eindschakelaars eerst met de hand: op de positiekaart zie je of SQ1 en
+SQ2 hoog of laag zijn. De PID-waarden voor het vasthouden (`0x00BA`–`0x00BF`) staan bij
+**PID-regeling**, onder **Positie vasthouden**.
+
+**Toepassen** werkt direct, maar geldt tot de driver opnieuw start.
 
 ## Back-up van driverinstellingen
 
