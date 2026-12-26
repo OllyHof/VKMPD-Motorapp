@@ -427,6 +427,9 @@ class MotorController:
     def stop(self):
         self._write(0x0040, 0)
 
+    def emergency_brake(self):
+        self._write(0x0040, 1)
+
     def close(self):
         if self.client:
             self.client.close()

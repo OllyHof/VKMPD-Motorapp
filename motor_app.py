@@ -323,6 +323,8 @@ class MotorApp:
         header.pack(fill="x")
         PillButton(header, "■  STOP MOTOR", self.stop, color="red", height=44,
                    canvas_bg=COLORS["navy"], width=150).pack(side="right", padx=(16, 0), fill="y")
+        PillButton(header, "NOODREM", self.emergency_brake, color="orange", foreground="navy",
+                   height=44, canvas_bg=COLORS["navy"], width=110).pack(side="right", padx=(16, 0), fill="y")
         tk.Label(header, text="VKMPD", bg=COLORS["navy"], fg=COLORS["green"], font=("Segoe UI", 10, "bold")).pack(anchor="w")
         tk.Label(header, text="Motorbediening", bg=COLORS["navy"], fg=COLORS["white"], font=("Segoe UI", 22, "bold")).pack(anchor="w", pady=(2, 0))
         tk.Label(header, text="AQMD3605BLS-B2  ·  57BSA79-36-01  ·  Modbus RTU", bg=COLORS["navy"], fg=COLORS["muted"], font=("Segoe UI", 10)).pack(anchor="w", pady=(2, 0))
@@ -1112,13 +1114,19 @@ class MotorApp:
             messagebox.showerror("Bewegen naar doel", str(exc))
 
     def stop(self):
+        self._send_stop(self.controller.stop, "Normale stop verzonden", "Stop")
+
+    def emergency_brake(self):
+        self._send_stop(self.controller.emergency_brake, "Noodrem verzonden", "Noodrem")
+
+    def _send_stop(self, command, message, title):
         try:
-            self.controller.stop()
+            command()
             if self.move_state:
                 self.move_state = "stopped"
-            self.status.set("Normale stop verzonden")
+            self.status.set(message)
         except Exception as exc:
-            messagebox.showerror("Stop", str(exc))
+            messagebox.showerror(title, str(exc))
 
     def close(self):
         if self.poll_job is not None:

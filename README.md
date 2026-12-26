@@ -65,6 +65,12 @@ zoeken** doorzoekt alle COM-poorten en verbindt zodra de driver is gevonden.
 - Stel de driver en motorstroom in volgens hun handleidingen. De motor is nominaal
   4,8 A; verander stroomlimieten alleen als je weet wat de motor en voeding aankunnen.
 
+## Stoppen
+
+**STOP MOTOR** stuurt een normale stop. **NOODREM** stuurt het noodremcommando van de driver
+(register `0x0040` = 1); de maximale remstroom staat in register `0x006C`. Beide werken via
+de RS485-verbinding en vervangen dus geen echte noodstop die de voeding uitschakelt.
+
 ## Positie-eenheid en nulpunt
 
 De driver levert de positie als pulstelling. Het aantal pulsen per omwenteling kan
