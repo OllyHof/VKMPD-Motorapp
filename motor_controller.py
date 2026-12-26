@@ -13,10 +13,18 @@ MOTOR_POLES = 8
 MAX_RPM = 3000
 
 
+class ModbusError(RuntimeError):
+    """A failed request; answered is True when the driver itself refused it."""
+    def __init__(self, message, answered=False):
+        super().__init__(message)
+        self.answered = answered
+
+
 class RtuResponse:
-    def __init__(self, registers=None, error=None):
+    def __init__(self, registers=None, error=None, answered=False):
         self.registers = registers or []
         self.error = error
+        self.answered = answered
 
     def isError(self):
         return self.error is not None
@@ -58,7 +66,10 @@ class RtuSerialClient:
         self.connection.reset_input_buffer()
         self.connection.write(frame + crc16(frame).to_bytes(2, "little"))
         self.connection.flush()
-        response = self.connection.read(expected_length)
+        # An exception reply is only 5 bytes, so do not wait for the full length then.
+        response = self.connection.read(5)
+        if len(response) == 5 and not response[1] & 0x80:
+            response += self.connection.read(expected_length - 5)
         if len(response) < 5:
             return None, "Geen volledig Modbus-antwoord (timeout)"
         if crc16(response[:-2]) != int.from_bytes(response[-2:], "little"):
@@ -73,7 +84,7 @@ class RtuSerialClient:
         if response[0] != device_id:
             return RtuResponse(error="Antwoord van onverwacht slave-adres")
         if response[1] & 0x80:
-            return RtuResponse(error=f"Modbus exception 0x{response[2]:02X}")
+            return RtuResponse(error=f"Modbus exception 0x{response[2]:02X}", answered=True)
         if response[1] != 0x03 or response[2] != count * 2:
             return RtuResponse(error="Ongeldig leesantwoord")
         registers = [int.from_bytes(response[i:i + 2], "big") for i in range(3, 3 + count * 2, 2)]
@@ -84,6 +95,8 @@ class RtuSerialClient:
         response, error = self._exchange(request, 8)
         if error:
             return RtuResponse(error=error)
+        if response[0] == device_id and response[1] == 0x86:
+            return RtuResponse(error=f"Modbus exception 0x{response[2]:02X}", answered=True)
         if response[:6] != request:
             return RtuResponse(error="Onverwacht antwoord op schrijfcommando")
         return RtuResponse(registers=[value])
@@ -106,6 +119,8 @@ class MotorController:
         self.parity = "E"
         self.stopbits = 1
         self.raw_zero = 0
+        self.zero_lost = False
+        self.failed_requests = 0
 
     @classmethod
     def radians_per_unit(cls, unit):
@@ -170,6 +185,7 @@ class MotorController:
                                 self.client.connection.timeout = 0.5
                                 self.client.connection.write_timeout = 0.5
                                 identity = self._read(0x0000, 1)[0]
+                                self.set_zero()
                                 return port, baud, address, parity, stopbits, identity
                         except Exception:
                             if self.client is client:
@@ -194,25 +210,41 @@ class MotorController:
         self.client, self.unit_id, self.port = client, address, port
         try:
             identity = self._read(0x0000, 1)[0]
+            # The driver keeps its own pulse counter. Without this, the first move would
+            # also travel the full distance to that counter's origin.
+            self.set_zero()
         except Exception:
             self.close()
             raise
         return identity
 
+    def _check(self, response, action, register):
+        """Raise on failure and notice when the driver stopped answering."""
+        if not response.isError():
+            self.failed_requests = 0
+            return
+        if response.answered:
+            self.failed_requests = 0
+        else:
+            self.failed_requests += 1
+            if self.failed_requests >= 2:
+                # The driver may have restarted, which resets its pulse counter.
+                self.zero_lost = True
+        raise ModbusError(f"Modbus {action} bij register 0x{register:04X}: {response}",
+                          response.answered)
+
     def _read(self, register, count):
         if not self.client:
             raise RuntimeError("Verbind eerst met de driver.")
         response = self.client.read_holding_registers(register, count, device_id=self.unit_id)
-        if response.isError():
-            raise RuntimeError(f"Modbus leesfout bij register 0x{register:04X}: {response}")
+        self._check(response, "leesfout", register)
         return response.registers
 
     def _write(self, register, value):
         if not self.client:
             raise RuntimeError("Verbind eerst met de driver.")
         response = self.client.write_register(register, value & 0xFFFF, device_id=self.unit_id)
-        if response.isError():
-            raise RuntimeError(f"Modbus schrijffout bij register 0x{register:04X}: {response}")
+        self._check(response, "schrijffout", register)
 
     def write_register(self, register, value):
         """Write one user-selected holding register after validating its 16-bit range."""
@@ -303,6 +335,7 @@ class MotorController:
 
     def set_zero(self):
         self.raw_zero = self.position_counts()
+        self.zero_lost = False
 
     def apply_limits(self, speed, acceleration, unit):
         speed, acceleration = float(speed), float(acceleration)
@@ -328,6 +361,10 @@ class MotorController:
                 f"(gevraagd {accel_raw}, teruggelezen {live_acceleration}).")
 
     def move_to(self, target, positive_limit, negative_limit, speed, acceleration, unit):
+        if self.zero_lost:
+            raise RuntimeError(
+                "De driver heeft een tijd niet geantwoord en kan opnieuw zijn gestart. "
+                "Het nulpunt klopt dan niet meer. Klik eerst op ‘Maak huidige positie nul’.")
         target = float(target)
         speed, acceleration = float(speed), float(acceleration)
         if not math.isfinite(target):

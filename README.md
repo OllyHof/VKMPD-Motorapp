@@ -73,8 +73,12 @@ een 8-polige motor; kalibreer die waarde door de as precies één omwenteling te
 en de positiepulsverandering te meten. Daarna rekent de app pulsen om naar graden,
 radialen of rotaties. **Stel dit in voordat je positiecommando's gebruikt.**
 
-“Stel dit in als nul” maakt de huidige aspositie nul voor deze app-sessie. Dit schrijft
-geen nulpunt naar het stuurprogramma en gaat verloren wanneer je de app afsluit.
+Bij elke verbinding wordt de huidige aspositie automatisch nul. Zo gaat de eerste
+beweging nooit naar het nulpunt van de eigen pulsteller van de driver. Met **Maak huidige
+positie nul** kies je zelf een ander nulpunt. De app schrijft geen nulpunt naar de driver.
+Antwoordt de driver een tijd niet, dan kan hij opnieuw zijn gestart en klopt het nulpunt
+niet meer. De app blokkeert bewegingen dan tot je het nulpunt opnieuw instelt. Dit wordt
+alleen gemerkt zolang live verversen aan staat.
 Gebruik externe eindschakelaars of mechanische begrenzing waar nodig.
 
 Na verbinden ververst de app de positie standaard elke 100 ms. Je kunt automatisch

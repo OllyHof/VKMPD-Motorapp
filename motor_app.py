@@ -510,7 +510,7 @@ class MotorApp:
         setup = setup_card.content
         PillButton(setup, "Maak huidige positie nul", self.set_zero, color="purple",
                    height=36).pack(anchor="w")
-        ttk.Label(setup, text="Nulpunt geldt voor deze sessie en wordt niet in de driver opgeslagen.", style="Muted.TLabel", wraplength=390).pack(anchor="w", pady=(6, 15))
+        ttk.Label(setup, text="Bij het verbinden wordt de huidige positie nul. Het nulpunt wordt niet in de driver opgeslagen.", style="Muted.TLabel", wraplength=390).pack(anchor="w", pady=(6, 15))
         ttk.Separator(setup).pack(fill="x", pady=(0, 13))
         ttk.Label(setup, text="Softwarematige positielimiet vanaf nul", style="Section.TLabel").pack(anchor="w")
         mode_box = ttk.Combobox(setup, textvariable=self.limit_mode,
@@ -644,6 +644,8 @@ class MotorApp:
                 self.chart_samples.pop(0)
             self.position.set(f"{position:.3f} {self._unit_symbol()}")
             self._draw_chart()
+            if self.controller.zero_lost:
+                self.status.set("Verbinding hersteld · klik op ‘Maak huidige positie nul’ voordat je beweegt")
         except Exception as exc:
             self.status.set(f"Grafiekmeting mislukt: {exc}")
 
@@ -925,9 +927,16 @@ class MotorApp:
         self.baudrate.set(str(baud))
         self.parity.set(parity)
         self._set_scanning(False)
+        self._connected(f"Verbonden · {port} · {baud} baud · {parity}{stopbits} · slave {address} · ID 0x{identity:04X}")
+
+    def _connected(self, summary):
+        """Shared start of a session, after connecting by hand or by scanning."""
+        self.desired_position = None
+        self.chart_samples.clear()
+        self.chart_start_time = None
         alarm_note = self._initialize_alarm_setting()
         note = self._speed_config_note()
-        self.status.set(f"Verbonden · {port} · {baud} baud · {parity}{stopbits} · slave {address} · ID 0x{identity:04X}{note}{alarm_note}")
+        self.status.set(f"{summary} · nulpunt = huidige positie{note}{alarm_note}")
         self.read_position()
         self._schedule_position_poll()
 
@@ -949,11 +958,7 @@ class MotorApp:
             if self.controller.client and (self.controller.port != self.port.get() or self.controller.unit_id != address):
                 self.controller.close()
             identity = self.controller.connect(self.port.get(), address)
-            alarm_note = self._initialize_alarm_setting()
-            note = self._speed_config_note()
-            self.status.set(f"Verbonden · {self.port.get()} · slave {address} · ID 0x{identity:04X}{note}{alarm_note}")
-            self.read_position()
-            self._schedule_position_poll()
+            self._connected(f"Verbonden · {self.port.get()} · slave {address} · ID 0x{identity:04X}")
         except Exception as exc:
             self.status.set("Verbinding mislukt")
             messagebox.showerror("Verbinding", str(exc))
@@ -1002,6 +1007,7 @@ class MotorApp:
             self.chart_start_time = None
             symbol = {"graden": "°", "radialen": "rad", "rotaties": "rot"}[self.units.get()]
             self.position.set(f"0.000 {symbol}")
+            self.status.set("Nulpunt ingesteld op de huidige positie")
             self._draw_chart()
         except Exception as exc:
             messagebox.showerror("Nulpunt", str(exc))
