@@ -15,6 +15,7 @@ Python/Tkinter-app voor bediening van een AQMD3605BLS-B2 BLDC-driver via Modbus 
 
 - `motor_app.py`: UI, grafiek, port-/verbindingsflows en callbacks.
 - `motor_controller.py`: Modbus RTU-communicatie, drivertelemetrie, positie- en snelheidseenheden, limieten en commando's.
+- `driver_settings.py`: registertabel, back-upformaat en opslag in het Windows-register.
 - `requirements.txt`: dependencies, waaronder pyserial.
 - `README.md`: installatie, bediening en registerinformatie.
 
@@ -50,7 +51,9 @@ De app controleert ontbrekende Python-packages bij het starten en kan installati
 - Positie-eenheden: graden, radialen en rotaties. Rotatiesnelheid wordt `rps` genoemd.
 - Positie-invoer met sessienulpunt en configureerbare pulsen per omwenteling (startwaarde 24; moet voor de echte motor gekalibreerd worden).
 - Softwarelimiet kan symmetrisch (+/−), apart per richting of op geen limiet worden ingesteld. Zonder softwarelimiet blijft de 32-bit positiegrens van de driver gelden.
-- Stopknop aanwezig.
+- Stopknop en noodremknop aanwezig.
+- Bij elke verbinding wordt de huidige positie het nulpunt. Zonder dit gaat de eerste beweging ook naar het nulpunt van de eigen pulsteller van de driver.
+- Motor inleren, motorbeveiliging, vertraging, houdstroom, eindschakelaars, back-ups en alles opslaan in de driver zijn toegevoegd; zie `README.md`. Deze functies zijn alleen met een gesimuleerde driver getest.
 - Alarm-onderdrukkingsschakelaar gebruikt register `0x0099`: de app zet bij verbinding standaard waarde `1` (alarm onderdrukt); waarde `0` laat het driveralarm bij fouten actief.
 - Inklapbare livegrafiek: positie, gewenste positie, snelheid en optioneel fasestroom; meerdere signalen kunnen samen worden getoond en livewaarden staan naast de grafiek.
 - Verversing standaard 100 ms, instelbaar 100–5000 ms; automatisch verversen kan uit.
@@ -85,7 +88,7 @@ De gebruiker meldde dat de eerste druk op **Limieten toepassen** de acceleratie 
 3. Schrijft de tijdelijke/live acceleratie naar `0x0052`.
 4. Leest `0x0052` terug en meldt een fout als de driver de gevraagde waarde niet bevestigt.
 
-De waarde voor `0x0053` wordt bewust niet geschreven. Dat register is de aparte vertraging; in een eerdere poging schreef de app daar dezelfde maximale waarde naartoe en las de driver `50000` terug terwijl `65535` was gevraagd. De foutmelding was daardoor vals negatief: `0x0052` had de acceleratie wel correct bevestigd. De gebruiker bevestigde daarna: “top, het werkt nu.”
+`apply_limits()` schrijft `0x0053` bewust niet; de vertraging heeft een eigen veld (`apply_deceleration()`). Dat register is de aparte vertraging; in een eerdere poging schreef de app daar dezelfde maximale waarde naartoe en las de driver `50000` terug terwijl `65535` was gevraagd. De foutmelding was daardoor vals negatief: `0x0052` had de acceleratie wel correct bevestigd. De gebruiker bevestigde daarna: “top, het werkt nu.”
 
 `move_to()` roept `apply_limits()` opnieuw aan vóór het positiecommando, zodat de gekozen acceleratie live wordt toegepast.
 

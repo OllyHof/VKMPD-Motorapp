@@ -497,8 +497,8 @@ class MotorApp:
         learn = learn_card.content
         ttk.Label(learn, text="Nodig bij een nieuwe motor of na het omwisselen van motor- of Hall-draden. "
                               "De motor draait tijdens het inleren.",
-                  style="Muted.TLabel", wraplength=450).pack(anchor="w", pady=(0, 8))
-        self.learn_label = ttk.Label(learn, textvariable=self.learn_status, style="Section.TLabel", wraplength=450)
+                  style="Muted.TLabel", wraplength=390).pack(anchor="w", pady=(0, 8))
+        self.learn_label = ttk.Label(learn, textvariable=self.learn_status, style="Section.TLabel", wraplength=390)
         self.learn_label.pack(anchor="w", pady=(0, 10))
         self.learn_button = PillButton(learn, "Motor inleren…", self.start_learning,
                                        color="purple", height=36)
@@ -509,14 +509,14 @@ class MotorApp:
         backup = backup_card.content
         ttk.Label(backup, text="In de driver", style="Section.TLabel").pack(anchor="w")
         ttk.Label(backup, text="Wijzigingen gelden tot de driver opnieuw start, tenzij je ze opslaat.",
-                  style="Muted.TLabel", wraplength=450).pack(anchor="w", pady=(3, 8))
+                  style="Muted.TLabel", wraplength=390).pack(anchor="w", pady=(3, 8))
         PillButton(backup, "Alles opslaan in driver", self.save_all, color="green", foreground="navy",
                    height=36).pack(anchor="w")
         ttk.Separator(backup).pack(fill="x", pady=(14, 12))
         ttk.Label(backup, text="Back-up op deze pc", style="Section.TLabel").pack(anchor="w", pady=(0, 3))
         ttk.Label(backup, text="Back-ups worden in het Windows-register van jouw account bewaard, zonder losse "
                                "bestanden. Exporteer er een om hem op een andere pc te gebruiken.",
-                  style="Muted.TLabel", wraplength=450).pack(anchor="w", pady=(0, 10))
+                  style="Muted.TLabel", wraplength=390).pack(anchor="w", pady=(0, 10))
         ttk.Label(backup, text="Naam (optioneel)", style="Muted.TLabel").pack(anchor="w")
         name_row = ttk.Frame(backup, style="Card.TFrame")
         name_row.pack(fill="x", pady=(3, 12))
