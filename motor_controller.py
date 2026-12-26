@@ -143,6 +143,9 @@ class MotorController:
         self.zero_lost = False
         self.failed_requests = 0
         self.learning = False
+        # Wanted maximum acceleration and speed. A move overwrites these registers with its own
+        # values, so storing the driver's current contents would save the last move instead.
+        self.wanted_limits = {}
         self.comm_timeout = 0.0  # seconds without messages before the driver stops; 0 = off
         self.comm_timeout_stale = False
 
@@ -211,6 +214,7 @@ class MotorController:
                                 identity = self._read(0x0000, 1)[0]
                                 self.set_zero()
                                 self.refresh_comm_timeout()
+                                self.read_wanted_limits()
                                 return port, baud, address, parity, stopbits, identity
                         except Exception:
                             if self.client is client:
@@ -239,6 +243,7 @@ class MotorController:
             # also travel the full distance to that counter's origin.
             self.set_zero()
             self.refresh_comm_timeout()
+            self.read_wanted_limits()
         except Exception:
             self.close()
             raise
@@ -278,6 +283,9 @@ class MotorController:
         if register == 0x0095:
             self.comm_timeout = value * 0.1
 
+    def read_wanted_limits(self):
+        self.wanted_limits = {address: self._read(address, 1)[0] for address in (0x0062, 0x0066)}
+
     def refresh_comm_timeout(self):
         try:
             self.comm_timeout = self._read(0x0095, 1)[0] * 0.1
@@ -300,6 +308,8 @@ class MotorController:
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 0xFFFF:
             raise ValueError("Registerwaarde moet tussen 0 en 65535 liggen.")
         self._write(register, value)
+        if register in self.wanted_limits:
+            self.wanted_limits[register] = value
 
     def read_register(self, register):
         """Read one user-selected holding register after validating its 16-bit address."""
@@ -390,7 +400,8 @@ class MotorController:
         self.raw_zero = self.position_counts()
         self.zero_lost = False
 
-    def apply_limits(self, speed, acceleration, unit):
+    def apply_limits(self, speed, acceleration, unit, keep=True):
+        """Set the maximums; keep=False means only for one move, not to be stored later."""
         speed, acceleration = float(speed), float(acceleration)
         if speed <= 0 or acceleration <= 0 or not math.isfinite(speed + acceleration):
             raise ValueError("Snelheid en versnelling moeten positief zijn.")
@@ -412,6 +423,8 @@ class MotorController:
             raise RuntimeError(
                 "De driver heeft de tijdelijke versnelling niet bevestigd "
                 f"(gevraagd {accel_raw}, teruggelezen {live_acceleration}).")
+        if keep:
+            self.wanted_limits = {0x0062: accel_raw, 0x0066: speed_raw}
 
     def move_to(self, target, positive_limit, negative_limit, speed, acceleration, unit):
         if self.zero_lost:
@@ -446,7 +459,7 @@ class MotorController:
                 f"bewegen en staat al op de dichtstbijzijnde stap ({rounded_target:.4g} {unit}).")
         if not -(1 << 31) <= target_counts < (1 << 31):
             raise ValueError("Doelpositie past niet in het 32-bit positie-register van de driver.")
-        self.apply_limits(speed, acceleration, unit)
+        self.apply_limits(speed, acceleration, unit, keep=False)
         target_counts &= 0xFFFFFFFF
         self._write(0x0044, speed_raw)
         self._write(0x0045, 0)
@@ -509,8 +522,12 @@ class MotorController:
                     raise
                 failed.append(setting)
         for setting, raw in changes:
-            if setting not in failed and self.read_setting(setting) != raw:
+            if setting in failed:
+                continue
+            if self.read_setting(setting) != raw:
                 failed.append(setting)
+            elif setting.address in self.wanted_limits:
+                self.wanted_limits[setting.address] = raw
         return failed
 
     def apply_settings(self, wanted):
@@ -567,6 +584,22 @@ class MotorController:
         finally:
             if connection and connection.is_open:
                 connection.timeout = previous
+
+    def wanted_maximums(self, unit):
+        """Return the maximum speed and acceleration that save_all stores."""
+        per_unit = self.to_commutation_hz(1, unit) * 10
+        return self.wanted_limits[0x0066] / per_unit, self.wanted_limits[0x0062] / per_unit
+
+    def save_all(self):
+        """Store all settings this app can change, so they survive a driver restart."""
+        if self.is_moving():
+            raise RuntimeError("De motor staat niet stil. Stop de motor eerst.")
+        failed = self.write_settings(
+            [(BY_ADDRESS[address], raw) for address, raw in self.wanted_limits.items()])
+        if failed:
+            raise RuntimeError("De driver heeft de maximale snelheid of versnelling niet overgenomen. "
+                               "Er is niets opgeslagen.")
+        self.store_groups(("Motor", "Systeem", "PID", "Beveiliging"))
 
     def is_moving(self):
         """True while the driver outputs power or the Hall sensors see rotation."""

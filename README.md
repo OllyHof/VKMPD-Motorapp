@@ -96,6 +96,14 @@ SQ2 hoog of laag zijn. De PID-waarden voor het vasthouden (`0x00BA`–`0x00BF`) 
 
 **Toepassen** werkt direct, maar geldt tot de driver opnieuw start.
 
+## Instellingen opslaan in de driver
+
+**Alles opslaan in driver** bewaart de huidige motor-, systeem-, PID- en
+beveiligingsinstellingen blijvend. Dit gebeurt alleen als je erop klikt en de motor stilstaat.
+Een beweging overschrijft de maximale snelheid en versnelling (`0x0066` en `0x0062`) tijdelijk.
+Daarom zet de app eerst de waarden terug van **Limieten toepassen**, of anders de waarden die
+bij het verbinden in de driver stonden. Je ziet ze in de vraag vooraf.
+
 ## Back-up van driverinstellingen
 
 **Back-up maken** leest de instellingen uit de driver en bewaart ze in het Windows-register

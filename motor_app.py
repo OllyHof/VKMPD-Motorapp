@@ -504,9 +504,16 @@ class MotorApp:
                                        color="purple", height=36)
         self.learn_button.pack(anchor="w")
 
-        backup_card = RoundedCard(left, "BACK-UP VAN DRIVERINSTELLINGEN", padding=18)
+        backup_card = RoundedCard(left, "INSTELLINGEN BEWAREN", padding=18)
         backup_card.pack(fill="x")
         backup = backup_card.content
+        ttk.Label(backup, text="In de driver", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(backup, text="Wijzigingen gelden tot de driver opnieuw start, tenzij je ze opslaat.",
+                  style="Muted.TLabel", wraplength=450).pack(anchor="w", pady=(3, 8))
+        PillButton(backup, "Alles opslaan in driver", self.save_all, color="green", foreground="navy",
+                   height=36).pack(anchor="w")
+        ttk.Separator(backup).pack(fill="x", pady=(14, 12))
+        ttk.Label(backup, text="Back-up op deze pc", style="Section.TLabel").pack(anchor="w", pady=(0, 3))
         ttk.Label(backup, text="Back-ups worden in het Windows-register van jouw account bewaard, zonder losse "
                                "bestanden. Exporteer er een om hem op een andere pc te gebruiken.",
                   style="Muted.TLabel", wraplength=450).pack(anchor="w", pady=(0, 10))
@@ -1038,6 +1045,23 @@ class MotorApp:
             raise ValueError("Er is nog geen back-up. Maak of importeer er eerst een.")
         return self.backup_ids[index]
 
+    def save_all(self):
+        title = "Alles opslaan in driver"
+        try:
+            speed, acceleration = self.controller.wanted_maximums(self.units.get())
+            alarm = "onderdrukt" if self.controller.read_register(0x0099) else "actief"
+            if not messagebox.askyesno(
+                    title, "Alle huidige driverinstellingen blijvend opslaan? Ze gelden dan ook na een herstart.\n\n"
+                           f"Maximale snelheid: {speed:.6g} {self._speed_symbol()}\n"
+                           f"Maximale versnelling: {acceleration:.6g} {self._unit_symbol()}/s²\n"
+                           f"Alarm bij driverfout: {alarm}\n\n"
+                           "Andere maximums opslaan? Kies Nee en klik eerst op ‘Limieten toepassen’."):
+                return
+            self.controller.save_all()
+            self.status.set("Alle instellingen zijn blijvend in de driver opgeslagen")
+        except Exception as exc:
+            messagebox.showerror(title, str(exc))
+
     def make_backup(self):
         try:
             values, refused = self.controller.read_settings()
@@ -1144,7 +1168,7 @@ class MotorApp:
             names = ", ".join(setting.name for setting in failed)
             messagebox.showwarning(title, f"De driver heeft dit niet overgenomen: {names}.")
         elif changed:
-            self.status.set("Toegepast · geldt tot de driver opnieuw start")
+            self.status.set("Toegepast · klik op ‘Alles opslaan in driver’ om dit te bewaren")
         else:
             self.status.set("De driver had deze instellingen al")
 
@@ -1172,7 +1196,7 @@ class MotorApp:
             actual = self.controller.apply_deceleration(wanted, self.units.get())
             self.deceleration.set(f"{actual:.6g}")
             note = "" if math.isclose(actual, wanted, rel_tol=0.01) else " · de driver heeft de vertraging begrensd"
-            self.status.set(f"Toegepast · geldt tot de driver opnieuw start{note}")
+            self.status.set(f"Toegepast · klik op ‘Alles opslaan in driver’ om dit te bewaren{note}")
         except Exception as exc:
             messagebox.showerror(title, str(exc))
 
