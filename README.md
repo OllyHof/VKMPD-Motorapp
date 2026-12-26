@@ -20,6 +20,7 @@ commando om de pakketten later handmatig te installeren.
 
 - `motor_app.py` bevat het scherm en de bedieningselementen.
 - `motor_controller.py` bevat Modbus-communicatie, positieomrekening en de bewegingslimieten.
+- `driver_settings.py` bevat de lijst met driverinstellingen en de opslag van back-ups.
 - `requirements.txt` bevat de externe Python-pakketten.
 
 Onder **Modbus-registers** staat bediening om een register te lezen of te schrijven. Vul een
@@ -76,6 +77,23 @@ en controleert daarna register `0x0075`. Andere opdrachten zijn zolang geblokkee
 De handleiding vermeldt niet of het resultaat een herstart overleeft en of een stopcommando
 het inleren afbreekt. Controleer na een herstart of er nog **Ingeleerd** staat, en houd de
 voedingsschakelaar bij de hand.
+
+## Back-up van driverinstellingen
+
+**Back-up maken** leest de instellingen uit de driver en bewaart ze in het Windows-register
+van je eigen account (`HKEY_CURRENT_USER\Software\VKMPD\Motorbediening\Backups`). Er komen dus
+geen losse bestanden bij en de back-ups blijven bestaan als je een nieuwe `.exe` gebruikt.
+Met **Exporteren…** en **Importeren…** neem je een back-up mee naar een andere pc.
+
+**Terugzetten…** toont eerst wat er verandert. Na je akkoord schrijft de app alleen de
+verschillen, leest ze terug en slaat ze blijvend op in de driver. De motor moet stilstaan.
+Baudrate, pariteit en de blokkering van instellen via RS485 (`0x0094`) staan wel in de back-up,
+maar worden nooit teruggezet, omdat je daarmee de verbinding kunt verliezen. Het slave-adres
+stel je in met de DIP-schakelaars. De ingeleerde motorgegevens en de ijkwaarden van de
+driver (`0x010A`–`0x010D`) zitten niet in de back-up.
+
+Bij het verbinden zet de app het alarm uit, dus een back-up bevat meestal
+**Alarm onderdrukt** = 1.
 
 ## Stoppen
 

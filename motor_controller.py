@@ -8,6 +8,7 @@ from typing import NamedTuple
 import serial
 from serial.tools import list_ports
 
+from driver_settings import GROUPS, setting_blocks
 
 DEFAULT_BAUD = 9600
 MOTOR_POLES = 8
@@ -432,6 +433,72 @@ class MotorController:
 
     def emergency_brake(self):
         self._write(0x0040, 1)
+
+    def device_name(self):
+        raw = b"".join(value.to_bytes(2, "big") for value in self._read(0x0002, 8))
+        return raw.split(b"\0", 1)[0].decode("ascii", errors="ignore").strip()
+
+    def read_setting(self, setting):
+        """Return the raw unsigned value of one driver setting."""
+        words = self._read(setting.address, setting.words)
+        return words[0] if setting.words == 1 else words[0] << 16 | words[1]
+
+    def read_settings(self):
+        """Read every known setting; return ({address: raw}, [settings the driver refused])."""
+        values, refused = {}, []
+        for block in setting_blocks():
+            start = block[0].address
+            try:
+                words = self._read(start, block[-1].address + block[-1].words - start)
+            except ModbusError as exc:
+                if not exc.answered:
+                    raise
+                # One unsupported register fails the whole block, so read it piece by piece.
+                for setting in block:
+                    try:
+                        values[setting.address] = self.read_setting(setting)
+                    except ModbusError as single:
+                        if not single.answered:
+                            raise
+                        refused.append(setting)
+                continue
+            for setting in block:
+                offset = setting.address - start
+                values[setting.address] = (
+                    words[offset] if setting.words == 1 else words[offset] << 16 | words[offset + 1])
+        return values, refused
+
+    def write_settings(self, changes):
+        """Write [(setting, raw)] without storing; return the settings that did not take."""
+        failed = []
+        for setting, raw in changes:
+            try:
+                if setting.words == 2:
+                    self._write(setting.address, raw >> 16)
+                    self._write(setting.address + 1, raw)
+                else:
+                    self._write(setting.address, raw)
+            except ModbusError as exc:
+                if not exc.answered:
+                    raise
+                failed.append(setting)
+        for setting, raw in changes:
+            if setting not in failed and self.read_setting(setting) != raw:
+                failed.append(setting)
+        return failed
+
+    def store_groups(self, groups):
+        """Store the current values of these setting groups in the driver's memory."""
+        connection = self.client.connection if self.client else None
+        previous = connection.timeout if connection else None
+        try:
+            if connection:
+                connection.timeout = 2  # Writing to permanent memory can take longer.
+            for group in groups:
+                self._write(GROUPS[group], 1)
+        finally:
+            if connection and connection.is_open:
+                connection.timeout = previous
 
     def is_moving(self):
         """True while the driver outputs power or the Hall sensors see rotation."""

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import math
 import re
 import subprocess
@@ -10,8 +11,10 @@ import threading
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 from tkinter import font as tkfont
+
+from driver_settings import (BackupStore, backup_values, compare, make_backup, parse_backup)
 
 IMPORT_NAMES = {"pyserial": "serial"}
 COLORS = {
@@ -263,6 +266,10 @@ class MotorApp:
         self.stall_status = tk.StringVar(value="—")
         self.driver_temperature = tk.StringVar(value="— °C")
         self.limit_switches = tk.StringVar(value="—")
+        self.backup_store = BackupStore()
+        self.backup_ids = []
+        self.backup_name = tk.StringVar()
+        self.backup_choice = tk.StringVar()
         self.learn_job = None
         self.learn_status = tk.StringVar(value="Verbind eerst met de driver")
         self.baudrate = tk.StringVar(value="9600")
@@ -317,6 +324,9 @@ class MotorApp:
         style.map("Stop.TButton", background=[("active", "#E44F67")])
         style.configure("TCheckbutton", background=COLORS["card"], foreground=COLORS["ink"], font=("Segoe UI", 9))
         style.map("TCheckbutton", background=[("active", COLORS["card"])], foreground=[("active", COLORS["green"])])
+        style.configure("Treeview", background=COLORS["surface"], fieldbackground=COLORS["surface"], foreground=COLORS["white"], bordercolor=COLORS["line"], rowheight=24, font=("Segoe UI", 9))
+        style.configure("Treeview.Heading", background=COLORS["line"], foreground=COLORS["white"], relief="flat", font=("Segoe UI", 9, "bold"))
+        style.map("Treeview.Heading", background=[("active", COLORS["line"])])
         style.configure("TSeparator", background=COLORS["line"])
         style.configure("Vertical.TScrollbar", background=COLORS["surface"], troughcolor=COLORS["canvas"], bordercolor=COLORS["canvas"], arrowcolor=COLORS["muted"], lightcolor=COLORS["canvas"], darkcolor=COLORS["canvas"])
 
@@ -466,7 +476,7 @@ class MotorApp:
                   style="Muted.TLabel", wraplength=450).pack(anchor="w", pady=(8, 0))
 
         learn_card = RoundedCard(left, "MOTOR INLEREN", padding=18)
-        learn_card.pack(fill="x")
+        learn_card.pack(fill="x", pady=(0, 14))
         learn = learn_card.content
         ttk.Label(learn, text="Nodig bij een nieuwe motor of na het omwisselen van motor- of Hall-draden. "
                               "De motor draait tijdens het inleren.",
@@ -476,6 +486,31 @@ class MotorApp:
         self.learn_button = PillButton(learn, "Motor inleren…", self.start_learning,
                                        color="purple", height=36)
         self.learn_button.pack(anchor="w")
+
+        backup_card = RoundedCard(left, "BACK-UP VAN DRIVERINSTELLINGEN", padding=18)
+        backup_card.pack(fill="x")
+        backup = backup_card.content
+        ttk.Label(backup, text="Back-ups worden in het Windows-register van jouw account bewaard, zonder losse "
+                               "bestanden. Exporteer er een om hem op een andere pc te gebruiken.",
+                  style="Muted.TLabel", wraplength=450).pack(anchor="w", pady=(0, 10))
+        ttk.Label(backup, text="Naam (optioneel)", style="Muted.TLabel").pack(anchor="w")
+        name_row = ttk.Frame(backup, style="Card.TFrame")
+        name_row.pack(fill="x", pady=(3, 12))
+        PillButton(name_row, "Back-up maken", self.make_backup, color="purple",
+                   height=38).pack(side="right", padx=(8, 0))
+        ttk.Entry(name_row, textvariable=self.backup_name).pack(side="left", fill="x", expand=True)
+        ttk.Label(backup, text="Opgeslagen back-ups", style="Muted.TLabel").pack(anchor="w")
+        self.backup_box = ttk.Combobox(backup, textvariable=self.backup_choice, state="readonly")
+        self.backup_box.pack(fill="x", pady=(3, 8))
+        backup_actions = ttk.Frame(backup, style="Card.TFrame")
+        backup_actions.pack(fill="x")
+        for text, command, color in (("Terugzetten…", self.restore_backup, "blue"),
+                                     ("Exporteren…", self.export_backup, "surface"),
+                                     ("Importeren…", self.import_backup, "surface"),
+                                     ("Verwijderen", self.delete_backup, "surface")):
+            PillButton(backup_actions, text, command, color=color, height=34,
+                       padding=11).pack(side="left", padx=(0, 5))
+        self._refresh_backups()
 
         limits_card = RoundedCard(right, "SNELHEID & VERSNELLING", padding=18)
         limits_card.pack(fill="x", pady=(0, 14))
@@ -922,6 +957,155 @@ class MotorApp:
             self.status.set(f"PID toegepast · {self.pid_mode.get()}")
         except Exception as exc:
             messagebox.showerror("PID toepassen", str(exc))
+
+    def _refresh_backups(self, select=None):
+        try:
+            self.backups = self.backup_store.load()
+        except OSError as exc:
+            self.backups = {}
+            self.status.set(f"Back-ups laden mislukt: {exc}")
+        self.backup_ids = list(self.backups)
+        self.backup_box["values"] = [
+            f"{item['created'].replace('T', ' ')[:16]} · {item['name'] or item['device']}"
+            for item in self.backups.values()]
+        if self.backup_ids:
+            self.backup_box.current(self.backup_ids.index(select) if select in self.backup_ids else 0)
+        else:
+            self.backup_choice.set("")
+
+    def _selected_backup(self):
+        index = self.backup_box.current()
+        if index < 0:
+            raise ValueError("Er is nog geen back-up. Maak of importeer er eerst een.")
+        return self.backup_ids[index]
+
+    def make_backup(self):
+        try:
+            values, refused = self.controller.read_settings()
+            backup = make_backup(self.backup_name.get().strip(), self.controller.device_name(), values)
+            self._refresh_backups(self.backup_store.add(backup))
+            self.backup_name.set("")
+            note = f" · {len(refused)} niet uitleesbaar" if refused else ""
+            self.status.set(f"Back-up gemaakt · {len(values)} instellingen{note}")
+        except Exception as exc:
+            messagebox.showerror("Back-up maken", str(exc))
+
+    def restore_backup(self):
+        title = "Back-up terugzetten"
+        try:
+            backup = self.backups[self._selected_backup()]
+            device = self.controller.device_name()
+            if device != backup["device"]:
+                raise ValueError(f"Deze back-up is van een {backup['device']}, maar er is een {device} verbonden.")
+            current, _refused = self.controller.read_settings()
+            changes, skipped = compare(current, backup_values(backup))
+            if not changes and not skipped:
+                messagebox.showinfo(title, "De driver heeft al precies deze instellingen.")
+                return
+            if not self._confirm_restore(changes, skipped):
+                return
+            if self.controller.is_moving():
+                raise RuntimeError("De motor staat niet stil. Stop de motor eerst.")
+            failed = self.controller.write_settings([(setting, new) for setting, _now, new in changes])
+            self._settings_changed()
+            if failed:
+                names = "\n".join(f"• {setting.name} (0x{setting.address:04X})" for setting in failed)
+                messagebox.showwarning(title, "De driver heeft deze instellingen niet overgenomen:\n"
+                                       f"{names}\n\nEr is niets blijvend opgeslagen. De overige instellingen "
+                                       "gelden tot de driver opnieuw start.")
+                return
+            self.controller.store_groups(dict.fromkeys(setting.group for setting, _now, _new in changes))
+            self.status.set(f"Back-up teruggezet en opgeslagen in de driver · {len(changes)} instellingen gewijzigd")
+        except Exception as exc:
+            messagebox.showerror(title, str(exc))
+
+    def _settings_changed(self):
+        """Bring the screen in line after settings were written to the driver."""
+        try:
+            value = self.controller.read_register(0x0099)
+            self.alarm_suppressed.set(value)
+            self.alarm_register_value = value
+        except Exception as exc:
+            self.status.set(f"Alarminstelling niet uitleesbaar: {exc}")
+        for variables in self.pid_values.values():
+            for variable in variables:
+                variable.set("")
+
+    def _confirm_restore(self, changes, skipped):
+        """Show what a restore changes; return True when the user accepts it."""
+        dialog = tk.Toplevel(self.root, bg=COLORS["card"], padx=22, pady=18)
+        dialog.title("Back-up terugzetten")
+        dialog.transient(self.root)
+        dialog.minsize(620, 300)
+        accepted = tk.BooleanVar(dialog, value=False)
+
+        def accept():
+            accepted.set(True)
+            dialog.destroy()
+
+        text = (f"{len(changes)} instelling(en) worden gewijzigd en blijvend in de driver opgeslagen."
+                if changes else "Er is niets om terug te zetten.")
+        ttk.Label(dialog, text=text, style="Section.TLabel").pack(anchor="w", pady=(0, 10))
+        buttons = ttk.Frame(dialog, style="Card.TFrame")
+        buttons.pack(side="bottom", fill="x", pady=(14, 0))
+        if changes:
+            PillButton(buttons, "Terugzetten", accept, color="blue", height=36).pack(side="right")
+        PillButton(buttons, "Annuleren" if changes else "Sluiten", dialog.destroy,
+                   height=36).pack(side="right", padx=(0, 8))
+        host = ttk.Frame(dialog, style="Card.TFrame")
+        host.pack(fill="both", expand=True)
+        table = ttk.Treeview(host, columns=("name", "now", "new", "note"), show="headings",
+                             height=min(16, len(changes) + len(skipped)))
+        for column, heading, width in (("name", "Instelling", 230), ("now", "Nu", 100),
+                                       ("new", "Back-up", 100), ("note", "Opmerking", 270)):
+            table.heading(column, text=heading, anchor="w")
+            table.column(column, width=width, anchor="w")
+        scrollbar = ttk.Scrollbar(host, orient="vertical", command=table.yview)
+        table.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        table.pack(side="left", fill="both", expand=True)
+        table.tag_configure("skipped", foreground=COLORS["muted"])
+        for setting, now, new in changes:
+            table.insert("", "end", values=(setting.name, setting.text(now), setting.text(new), ""))
+        for setting, now, new, reason in skipped:
+            table.insert("", "end", tags=("skipped",), values=(
+                setting.name, "—" if now is None else setting.text(now), setting.text(new),
+                f"Niet gewijzigd: {reason}"))
+        dialog.grab_set()
+        self.root.wait_window(dialog)
+        return accepted.get()
+
+    def export_backup(self):
+        try:
+            backup = self.backups[self._selected_backup()]
+            path = filedialog.asksaveasfilename(
+                title="Back-up exporteren", defaultextension=".json",
+                filetypes=[("Back-up", "*.json")], initialfile=f"driver-{backup['created'][:10]}.json")
+            if path:
+                Path(path).write_text(json.dumps(backup, ensure_ascii=False, indent=2), encoding="utf-8")
+                self.status.set(f"Back-up geëxporteerd · {path}")
+        except Exception as exc:
+            messagebox.showerror("Back-up exporteren", str(exc))
+
+    def import_backup(self):
+        try:
+            path = filedialog.askopenfilename(title="Back-up importeren", filetypes=[("Back-up", "*.json")])
+            if path:
+                backup = parse_backup(Path(path).read_text(encoding="utf-8-sig"))
+                self._refresh_backups(self.backup_store.add(backup))
+                self.status.set("Back-up geïmporteerd · klik op Terugzetten… om hem te gebruiken")
+        except Exception as exc:
+            messagebox.showerror("Back-up importeren", str(exc))
+
+    def delete_backup(self):
+        try:
+            backup_id = self._selected_backup()
+            if messagebox.askyesno("Back-up verwijderen", f"Deze back-up definitief verwijderen?\n\n{self.backup_choice.get()}"):
+                self.backup_store.delete(backup_id)
+                self._refresh_backups()
+                self.status.set("Back-up verwijderd")
+        except Exception as exc:
+            messagebox.showerror("Back-up verwijderen", str(exc))
 
     def _toggle_polling(self):
         if not self.auto_update.get():
