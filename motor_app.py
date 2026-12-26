@@ -875,7 +875,8 @@ class MotorApp:
             return False
         if not math.isfinite(value) or value <= 0:
             return False
-        if value > maximum:
+        # The tolerance keeps the exact maximum from being reported because of float rounding.
+        if value > maximum * (1 + 1e-9):
             variable.set(f"{maximum:.6g}")
             if not quiet:
                 title = "Snelheid begrensd" if kind == "speed" else "Versnelling begrensd"
