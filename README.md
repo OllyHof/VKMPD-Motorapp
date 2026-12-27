@@ -1,5 +1,19 @@
 # VKMPD · motorbediening voor AQMD3605BLS-B2
 
+Met deze app bedien je een AQMD3605BLS-B2-driver vanaf een Windows-pc, via een
+USB-RS485-adapter. De app kan:
+
+- de motor naar een positie laten bewegen, stoppen en de noodrem geven;
+- positie, snelheid, stroom en driverstatus live tonen, ook in een grafiek;
+- snelheid, versnelling, vertraging, PID, houdstroom en eindschakelaars instellen;
+- de motor beveiligen met stroomgrenzen en stoptijden;
+- een nieuwe motor inleren;
+- alle instellingen in de driver opslaan en back-ups maken en terugzetten;
+- losse Modbus-registers lezen en schrijven.
+
+Er wordt gewerkt aan een nieuwe interface met een Operator- en een Admin-modus. Zolang die niet
+af is, start de app met de bestaande interface. Zie **Nieuwe interface**.
+
 ## Installeren en starten
 
 1. Installeer Python 3.10 of nieuwer.
@@ -27,6 +41,28 @@ commando om de pakketten later handmatig te installeren.
 - `motor_controller.py` bevat Modbus-communicatie, positieomrekening en de bewegingslimieten.
 - `driver_settings.py` bevat de lijst met driverinstellingen en de opslag van back-ups.
 - `requirements.txt` bevat de externe Python-pakketten.
+- `interface/` bevat de nieuwe interface in PySide6.
+- `tests/` bevat de gesimuleerde driver en de automatische tests.
+- `motor_app.spec` en `build_windows.ps1` maken de `.exe`.
+- `CODEX_HANDOFF.md` bevat achtergrond voor wie aan de code verder werkt.
+
+## Nieuwe interface
+
+De nieuwe interface gebruikt PySide6. Installeer dat pakket en start haar met de gesimuleerde driver:
+
+```powershell
+py -m pip install "PySide6-Essentials>=6.10,<7"
+py tests/run_simulated_app.py --nieuw
+```
+
+Bovenin wissel je tussen **Operator** en **Admin**. **Stop** en **Noodrem** staan in beide modi altijd
+in beeld en blijven werken als er een melding of vraag openstaat.
+
+- In Operator zoekt **Verbinden** zelf de driver op alle COM-poorten.
+- In Admin kies je op de pagina **Verbinding** zelf de poort, en lees of schrijf je registers.
+  **Verbreken** kan alleen als de motor stilstaat, omdat je hem daarna niet meer kunt stoppen.
+
+## Bediening
 
 Onder **Modbus-registers** staat bediening om een register te lezen of te schrijven. Vul een
 registeradres en een 16-bit waarde in als decimaal getal of als hexwaarde met `0x`
@@ -59,7 +95,7 @@ Sluit het meegeleverde configuratieprogramma en andere seriële monitoren eerst 
 Windows laat normaal maar één programma tegelijk dezelfde COM-poort openen.
 
 Als je de COM-poort al weet, vul die dan direct in en kies baudrate, parity en
-slave-adres. Klik op **Verbinden** om de volledige scan over te slaan. **Automatisch
+slave-adres. Klik op **Verbinden** om de volledige scan over te slaan. **Driver
 zoeken** doorzoekt alle COM-poorten en verbindt zodra de driver is gevonden.
 
 ## Driver instellen

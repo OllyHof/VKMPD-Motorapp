@@ -95,6 +95,17 @@ def scan(controller, ports, report_progress, unit):
             raise
 
 
+def disconnect(controller):
+    """Close the connection, unless the motor turns: it could not be stopped any more."""
+    try:
+        moving = controller.is_moving()
+    except ModbusError:
+        moving = False  # A driver that is gone must not keep the port occupied.
+    if moving:
+        raise RuntimeError("De motor staat niet stil. Stop de motor eerst.")
+    controller.close()
+
+
 def stop(controller, learning, emergency=False):
     """Stop the motor; return a LearningUpdate when this ended motor learning, else None."""
     command = partial(_repeat, controller.emergency_brake if emergency else controller.stop)

@@ -1,0 +1,110 @@
+"""Connection, status and stopping in the PySide6 interface."""
+import time
+import unittest
+
+from PySide6.QtCore import QPoint
+
+from interface_case import InterfaceTest
+
+
+class ConnectionTest(InterfaceTest):
+    def test_connect_and_disconnect(self):
+        page = self.window.admin.pages["Verbinding"]
+        self.assertTrue(page.disconnect_button.isHidden())
+        self.connect()
+        self.assertEqual(self.session.description, "COM1, slave-adres 1")
+        self.assertTrue(page.connect_button.isHidden())
+        self.driver.registers[0x0020] = 5
+        self.do(page.disconnect_button.click)
+        self.assertIn("niet stil", self.dialog())
+        self.answer()
+        self.driver.registers[0x0020] = 0
+        self.do(page.disconnect_button.click)
+        self.assertEqual((self.session.link, self.session.controller.client), ("off", None))
+
+    def test_disconnect_from_a_silent_driver(self):
+        self.connect()
+        self.driver.online = False
+        self.do(self.window.admin.pages["Verbinding"].disconnect_button.click)
+        self.assertEqual(self.session.link, "off")
+
+    def test_operator_button_searches_the_driver(self):
+        self.do(self.window.operator.connect_button.click)
+        self.assertEqual(self.session.link, "on")
+        self.assertTrue(self.window.operator.connect_button.isHidden())
+
+    def test_failed_connection(self):
+        self.driver.online = False
+        self.do(self.window.admin.pages["Verbinding"].connect_button.click)
+        self.assertIn("0x0000", self.dialog())
+        self.assertEqual(self.session.link, "off")
+
+    def test_status_follows_the_driver(self):
+        side = self.window.operator
+        self.connect()
+        self.wait_for(lambda: side.fault.title.text() == "Geen fout")
+        self.driver.registers[0x0033] = 6
+        self.driver.registers[0x0032] = 2
+        self.wait_for(lambda: side.fault.title.text() == "Overstroom")
+        self.assertEqual(side.stall.detail.text(), "Bij achteruit draaien")
+        self.driver.online = False
+        self.wait_for(lambda: self.session.silent)
+        self.driver.online = True
+        self.wait_for(lambda: not self.session.silent)
+
+    def test_registers(self):
+        page = self.window.admin.pages["Verbinding"]
+        self.connect()
+        page.register.set_text("0x006A")
+        self.do(page.read_register)
+        self.assertIn("480", page.result.text())
+        page.value.set_text("450")
+        self.do(page.write_register)
+        self.assertEqual(self.driver.registers[0x006A], 450)
+        page.value.set_text("x")
+        page.write_register()
+        self.assertIn("geheel getal", self.dialog())
+
+
+class StopTest(InterfaceTest):
+    def test_stop_and_emergency_brake_in_both_modes(self):
+        self.connect()
+        for mode in ("operator", "admin"):
+            self.window.show_mode(mode)
+            view = getattr(self.window, mode)
+            self.do(view.brake_button.click)
+            self.assertEqual(self.driver.writes[-1], (0x0040, 1))
+            self.do(view.stop_button.click)
+            self.assertEqual(self.driver.writes[-1], (0x0040, 0))
+
+    def test_a_dialog_leaves_the_stop_buttons_free(self):
+        self.connect()
+        for size in ((1280, 800), (960, 600)):
+            self.window.resize(*size)
+            for mode in ("operator", "admin"):
+                self.window.show_mode(mode)
+                self.session.notice.emit("Titel", "Tekst")
+                self.app.processEvents()
+                view = getattr(self.window, mode)
+                self.assertFalse(view.content.isEnabled())
+                for stop in (view.stop_button, view.brake_button):
+                    center = stop.mapTo(self.window, QPoint(stop.width() // 2, stop.height() // 2))
+                    self.assertIs(self.window.childAt(center), stop)
+                    self.assertTrue(stop.isEnabled())
+                self.answer()
+                self.assertTrue(view.content.isEnabled())
+
+    def test_window_stays_responsive_while_the_driver_is_silent(self):
+        self.connect()
+        self.driver.online = False
+        self.driver.reply_delay = 0.01  # a silent driver now costs 0.5 s per message
+        longest, end = 0, time.monotonic() + 1.5
+        while time.monotonic() < end:
+            before = time.monotonic()
+            self.app.processEvents()
+            longest = max(longest, time.monotonic() - before)
+        self.assertLess(longest, 0.2)
+
+
+if __name__ == "__main__":
+    unittest.main()
