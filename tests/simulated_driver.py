@@ -49,6 +49,8 @@ class SimulatedDriver:
         self.writes = []
         self.moves = []                 # travelled distance of each move, in pulses
         self.stored = []
+        self.plugged = True       # the USB adapter
+        self.open_port = None
         self.communication_stops = 0
         self.request_times = []
         self._target = None
@@ -137,6 +139,8 @@ class SimulatedDriver:
         if address == 0x0053:
             value = min(value, self.registers[0x0064])
         self.registers[address] = value
+        if address in (0x0044, 0x0052):  # as measured on the real driver
+            self.registers[0x0067 if address == 0x0044 else 0x0063] = value
         if address == 0x0040:
             self._halt()
         elif address == 0x0047:
@@ -161,6 +165,12 @@ class SimulatedDriver:
 class SimulatedSerial:
     """The part of serial.Serial that the app uses."""
     def __init__(self, driver, port=None, timeout=None, **_settings):
+        if not driver.plugged:
+            raise serial.SerialException(f"could not open port {port!r}: FileNotFoundError(2)")
+        if driver.open_port:
+            raise serial.SerialException(f"could not open port {port!r}: PermissionError(13)")
+        driver.open_port = self
+        self.dead = False
         self.driver = driver
         self.timeout = timeout
         self.write_timeout = None
@@ -170,8 +180,13 @@ class SimulatedSerial:
 
     def close(self):
         self.is_open = False
+        if self.driver.open_port is self:
+            self.driver.open_port = None
 
     def reset_input_buffer(self):
+        if self.dead or not self.driver.plugged:
+            self.dead = True  # as in Windows, this handle never works again
+            raise serial.SerialException("ClearCommError failed (PermissionError(13))")
         self._reply = b""
 
     def flush(self):

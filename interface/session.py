@@ -23,6 +23,7 @@ from motor_learning import MotorLearning
 HISTORY = 3000  # samples for the graph: 5 minutes at the fastest refresh
 PARTLY_APPLIED = ("Dit is onderbroken door een stopcommando. Mogelijk is maar een deel toegepast. "
                   "Controleer de waarden en pas ze zo nodig opnieuw toe.")
+LOST_AFTER = 3  # seconds without an answer before the user is asked to do something
 LEARNING_BUSY = "De motor wordt ingeleerd. Wacht tot dat klaar is of stop de motor."
 
 
@@ -41,6 +42,7 @@ class Session(QObject):
         self.link = "off"           # off, connecting or on
         self.search = ""            # "busy" while searching a driver, "cancelled" after a click on cancel
         self.silent = False         # the last measurement got no answer
+        self.silent_since = 0.0     # time.monotonic() of the first measurement without an answer
         self.description = ""       # port and address
         self.message = ""           # last short message; fades after a while
         self.telemetry = None
@@ -287,7 +289,14 @@ class Session(QObject):
         self._poll_running = True
         self.run(self.with_pulses(lambda: self.controller.telemetry(unit)), done, failed=failed)
 
+    @property
+    def lost(self):
+        """True when the driver has not answered for a while, so the user should do something."""
+        return self.link == "on" and self.silent and time.monotonic() - self.silent_since > LOST_AFTER
+
     def _measured(self, data):
+        if self.lost:
+            self.say("Verbinding hersteld")
         self.silent = False
         self.telemetry = data
         if self.desired is None:
@@ -299,7 +308,8 @@ class Session(QObject):
 
     def _poll_failed(self, exc):
         if self.link == "on" and not isinstance(exc, Interrupted):
-            self.silent = True
+            if not self.silent:
+                self.silent, self.silent_since = True, time.monotonic()
             self.say(f"Meting mislukt: {exc}")
 
     # -- moving ----------------------------------------------------------------------------------

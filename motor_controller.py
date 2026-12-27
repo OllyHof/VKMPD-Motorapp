@@ -65,6 +65,7 @@ class RtuSerialClient:
         self.settings = dict(baudrate=baudrate, bytesize=bytesize, parity=parity,
                              stopbits=stopbits, timeout=timeout, write_timeout=timeout)
         self.connection = None
+        self.reopen = False  # True once a driver was found: open the port again after a lost adapter
 
     def connect(self):
         if self.connection and self.connection.is_open:
@@ -73,12 +74,27 @@ class RtuSerialClient:
         return self.connection.is_open
 
     def close(self):
-        if self.connection and self.connection.is_open:
-            self.connection.close()
+        connection, self.connection = self.connection, None
+        if connection and connection.is_open:
+            connection.close()
 
     def _exchange(self, frame, expected_length):
-        if not self.connection or not self.connection.is_open:
-            return None, "COM-poort is niet geopend"
+        """Return (answer, None) or (None, error); a USB adapter that is gone is also an error."""
+        try:
+            if not self.connection and not (self.reopen and self.connect()):
+                return None, "COM-poort is niet geopend"
+            return self._send(frame, expected_length)
+        except serial.SerialTimeoutException:
+            return None, "Versturen duurde te lang (timeout)"
+        except OSError:  # includes SerialException
+            # Windows never revives this handle, and while it is open nobody can open the port again.
+            try:
+                self.close()
+            except OSError:
+                pass
+            return None, f"De USB-adapter op {self.port} is weggevallen. Controleer de USB-kabel."
+
+    def _send(self, frame, expected_length):
         self.connection.reset_input_buffer()
         self.connection.write(frame + crc16(frame).to_bytes(2, "little"))
         self.connection.flush()
@@ -156,9 +172,11 @@ class MotorController:
         self.interrupt_check = None  # raises Interrupted when a stop command is waiting
         self._protected = 0
         self.learning = False
-        # Wanted maximum acceleration and speed. A move overwrites these registers with its own
-        # values, so storing the driver's current contents would save the last move instead.
+        # Wanted maximum and default acceleration and speed. A move overwrites these registers with
+        # its own values, so storing the driver's current contents would save the last move instead.
         self.wanted_limits = {}
+        self.move_limits = {}    # what the last move wrote in the same registers
+        self.limits_owner = None  # port and address that both belong to
         self.comm_timeout = 0.0  # seconds without messages before the driver stops; 0 = off
         self.comm_timeout_stale = False
 
@@ -258,7 +276,16 @@ class MotorController:
         self.close()
         client = RtuSerialClient(port=port, baudrate=self.baudrate, bytesize=8,
                                  parity=self.parity, stopbits=self.stopbits, timeout=0.5)
-        if not client.connect():
+        try:
+            opened = client.connect()
+        except OSError as exc:  # pyserial only gives the reason in its text
+            if "PermissionError" in str(exc):
+                raise RuntimeError(f"{port} is bezet door een ander programma, of de USB-adapter reageert niet. "
+                                   "Sluit het andere programma, of haal de USB-kabel los en steek hem weer in.") from exc
+            if "FileNotFoundError" in str(exc):
+                raise RuntimeError(f"{port} is er niet. Controleer de USB-kabel van de adapter.") from exc
+            raise
+        if not opened:
             raise RuntimeError("COM-poort openen is mislukt.")
         self.client, self.unit_id, self.port = client, address, port
         try:
@@ -276,6 +303,7 @@ class MotorController:
             self.set_zero()
             self.refresh_comm_timeout()
             self.read_wanted_limits()
+        self.client.reopen = True
         return identity
 
     def _check(self, response, action, register):
@@ -317,7 +345,20 @@ class MotorController:
             self.comm_timeout = value * 0.1
 
     def read_wanted_limits(self):
-        self.wanted_limits = {address: self._read(address, 1)[0] for address in (0x0062, 0x0066)}
+        """Read the limits; after a reconnect, values of our own last move are not what is wanted."""
+        owner = self.port, self.unit_id
+        known = self.wanted_limits if owner == self.limits_owner else {}
+        current = {address: self._read(address, 1)[0] for address in (0x0062, 0x0063, 0x0066, 0x0067)}
+        self.wanted_limits = {address: known[address] if address in known and raw == self.move_limits.get(address)
+                              else raw for address, raw in current.items()}
+        self.limits_owner = owner
+
+    def _own_limits(self):
+        """Return the wanted limits, with defaults that are not above their maximum."""
+        wanted = dict(self.wanted_limits)
+        for maximum, default in ((0x0062, 0x0063), (0x0066, 0x0067)):
+            wanted[default] = min(wanted[default], wanted[maximum])
+        return wanted
 
     def refresh_comm_timeout(self):
         try:
@@ -448,6 +489,8 @@ class MotorController:
             raise ValueError("Snelheid moet binnen het driverbereik liggen (0,1 Hz t/m 3276,7 Hz).")
         if not 1 <= accel_raw <= 65535:
             raise ValueError("Versnelling ligt buiten het registerbereik van de driver.")
+        # On the real driver, writing 0x0052 and 0x0044 also changes the defaults 0x0063 and 0x0067.
+        self.move_limits = {0x0062: accel_raw, 0x0063: accel_raw, 0x0066: speed_raw, 0x0067: speed_raw}
         self._write(0x0066, speed_raw)
         self._write(0x0062, accel_raw)
         # 0x0052 is the live acceleration override; 0x0062 is its configured ceiling.
@@ -458,7 +501,7 @@ class MotorController:
                 "De driver heeft de tijdelijke versnelling niet bevestigd "
                 f"(gevraagd {accel_raw}, teruggelezen {live_acceleration}).")
         if keep:
-            self.wanted_limits = {0x0062: accel_raw, 0x0066: speed_raw}
+            self.wanted_limits |= {0x0062: accel_raw, 0x0066: speed_raw}
 
     def move_to(self, target, positive_limit, negative_limit, speed, acceleration, unit):
         if self.zero_lost:
@@ -640,7 +683,7 @@ class MotorController:
         if self.is_moving():
             raise RuntimeError("De motor staat niet stil. Stop de motor eerst.")
         failed = self.write_settings(
-            [(BY_ADDRESS[address], raw) for address, raw in self.wanted_limits.items()])
+            [(BY_ADDRESS[address], raw) for address, raw in self._own_limits().items()])
         if failed:
             raise RuntimeError("De driver heeft de maximale snelheid of versnelling niet overgenomen. "
                                "Er is niets opgeslagen.")

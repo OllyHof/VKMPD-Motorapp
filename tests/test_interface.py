@@ -28,6 +28,49 @@ class ConnectionTest(InterfaceTest):
         self.do(self.window.admin.pages["Verbinding"].disconnect_button.click)
         self.assertEqual(self.session.link, "off")
 
+    def test_app_recovers_when_the_adapter_comes_back(self):
+        self.connect()
+        self.driver.plugged = False
+        self.wait_for(lambda: self.session.silent)
+        self.spin(0.3)
+        self.driver.plugged = True
+        self.wait_for(lambda: not self.session.silent)
+        self.assertEqual(self.session.link, "on")
+        self.assertTrue(self.session.controller.zero_lost)  # the driver may have lost its power too
+        self.assertEqual(self.driver.moves, [])
+
+    def test_reconnect_by_hand_after_the_adapter_was_away(self):
+        page = self.window.admin.pages["Verbinding"]
+        self.connect()
+        self.driver.plugged = False
+        self.wait_for(lambda: self.session.silent)
+        self.do(page.disconnect_button.click)
+        self.assertIsNone(self.window.overlay.dialog)
+        self.assertEqual(self.session.link, "off")
+        self.do(page.connect_button.click)
+        self.assertIn("COM1", self.dialog())
+        self.answer()
+        self.driver.plugged = True
+        self.do(page.connect_button.click)
+        self.assertEqual(self.session.link, "on")
+        self.assertFalse(self.session.controller.zero_lost)
+
+    def test_operator_can_reconnect_after_a_lost_connection(self):
+        self.window.show_mode("operator")
+        view = self.window.operator
+        self.connect()
+        self.driver.plugged = False
+        self.wait_for(lambda: self.session.lost)
+        self.wait_for(lambda: view.panels["lost"].isVisible())
+        self.assertIn("weggevallen", view.headline.text())
+        self.do(view.search_button.click)
+        self.assertIn("Geen driver", self.dialog())
+        self.answer()
+        self.assertEqual(self.session.link, "off")
+        self.driver.plugged = True
+        self.do(view.connect_button.click)
+        self.assertEqual(self.session.link, "on")
+
     def test_operator_button_searches_the_driver(self):
         self.do(self.window.operator.connect_button.click)
         self.assertEqual(self.session.link, "on")

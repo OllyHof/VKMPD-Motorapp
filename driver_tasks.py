@@ -175,6 +175,8 @@ def read_everything(controller, unit):
 def create_backup(controller, name):
     """Return (back-up, settings that could not be read)."""
     values, refused = controller.read_settings()
+    # The driver itself can still hold the speed and acceleration of the last move.
+    values.update({address: raw for address, raw in controller.wanted_limits.items() if address in values})
     return make_backup(name, controller.device_name(), values), refused
 
 

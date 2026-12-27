@@ -1,6 +1,7 @@
 import unittest
 from unittest import mock
 
+import driver_tasks
 from driver_settings import BY_ADDRESS
 from motor_controller import ModbusError, MotorController, MoveTooSmall
 from simulated_driver import SimulatedDriver, connected_to
@@ -24,6 +25,7 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(self.driver.moves, [2])
 
     def test_scan_also_sets_zero(self):
+        self.controller.close()
         controller = MotorController()
         self.assertEqual(controller.scan_and_connect(["COM1"])[:3], ("COM1", 9600, 1))
         self.assertEqual(controller.raw_zero, 1000)
@@ -70,6 +72,31 @@ class ControllerTest(unittest.TestCase):
         self.move(0, speed=60)
         self.controller.save_all()
         self.assertEqual((self.driver.registers[0x0066], self.driver.registers[0x0062]), (400, 1000))
+
+    def test_lost_adapter_is_a_normal_error_and_the_port_opens_again(self):
+        self.driver.plugged = False
+        for _ in range(2):
+            with self.assertRaisesRegex(ModbusError, "weggevallen"):
+                self.controller.stop()
+        self.assertIsNone(self.driver.open_port)
+        self.driver.plugged = True
+        self.controller.stop()
+        with self.assertRaisesRegex(RuntimeError, "nulpunt"):
+            self.move(90)
+        self.assertEqual(self.driver.moves, [])
+
+    def test_a_move_never_becomes_the_stored_default(self):
+        def limits():
+            return [self.driver.registers[address] for address in (0x0062, 0x0063, 0x0066, 0x0067)]
+        self.driver.registers[0x0067] = 1000
+        self.move(90)
+        self.assertNotEqual(limits(), [50000, 5000, 4000, 1000])
+        self.controller.close()
+        self.controller.connect("COM1", 1)  # the driver still has the values of the move
+        backup, _refused = driver_tasks.create_backup(self.controller, "")
+        self.assertEqual((backup["values"]["0x0063"], backup["values"]["0x0067"]), (5000, 1000))
+        self.controller.save_all()
+        self.assertEqual(limits(), [50000, 5000, 4000, 1000])
 
     def test_save_all_goes_on_after_a_refused_group(self):
         self.assertEqual(self.controller.save_all(), [])

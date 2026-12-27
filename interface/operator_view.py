@@ -63,7 +63,8 @@ class OperatorView(QFrame):
         self.target_mark, self.target_label = Triangle(), label(size=17)
         dial = column(None, self.dial, row(None, self.target_mark, self.target_label, None), None, spacing=12)
         dial.setStretch(1, 1000)
-        self.panels = {"connect": self._connect_panel(), "move": self._move_panel(), "blocked": self._blocked_panel()}
+        self.panels = {"connect": self._connect_panel(), "move": self._move_panel(), "blocked": self._blocked_panel(),
+                       "lost": self._lost_panel()}
         controls = column(None, self.headline, self.subline, 14, *self.panels.values(), None, spacing=14)
         self.content.setLayout(row(dial, controls, spacing=40, margins=(40, 24, 40, 24)))
         self.content.layout().setStretch(0, 540)
@@ -125,6 +126,11 @@ class OperatorView(QFrame):
         self.zero_button = button("Terug naar nul", "dark", self.back_to_zero, height=72)
         return self._panel(label("Stap vanaf hier", 18, 600), *steps, 10,
                            label("Ga naar positie", 18, 600), goto, self.zero_button)
+
+    def _lost_panel(self):
+        self.search_button = button("Opnieuw verbinden", "amber", self.session.scan, height=72)
+        return self._panel(self.search_button, label("Daarna is de stand van de as het nieuwe nulpunt.", 17,
+                                                     color=style.TEAL_MUTED, wrap=True))
 
     def _blocked_panel(self):
         self.retry_button = button("", "amber", self.retry, height=72)
@@ -193,11 +199,14 @@ class OperatorView(QFrame):
             text = ("De driver meldt dat hij nog inleert." if session.driver_learning == "busy" else
                     "De driver geeft niet door of het inleren is gestopt.")
             return "", "Let op de motor", f"{text} Schakel de voeding uit als de motor nog draait."
+        if session.lost:
+            return "lost", "Verbinding weggevallen", ("Controleer de USB-kabel en de voeding van de driver. De app "
+                                                      "probeert het ook zelf.")
+        if session.silent or not data:
+            return "move", "Geen antwoord", "De driver reageert nu niet."
         if session.controller.zero_lost:
             return "", "Nulpunt onbekend", ("De app weet niet meer waar de as staat. Vraag de beheerder "
                                             "om het nulpunt opnieuw in te stellen.")
-        if session.silent or not data:
-            return "move", "Geen antwoord", "De driver reageert nu niet."
         if session.blocked:
             self.retry_button.setText(f"Opnieuw naar {degrees(target)}")
             return "blocked", "Motor is geblokkeerd", f"De beweging naar {degrees(target)} is onderbroken."

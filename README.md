@@ -122,6 +122,10 @@ wordt gevonden, controleer de A/B-bedrading, voeding, driverinstelling en slave-
 Sluit het meegeleverde configuratieprogramma en andere seriële monitoren eerst af:
 Windows laat normaal maar één programma tegelijk dezelfde COM-poort openen.
 
+Valt de USB-adapter tijdens een verbinding weg, dan probeert de app de poort vanzelf opnieuw te openen.
+Er wordt dan geen beweging hervat, en je moet het nulpunt opnieuw instellen. Lukt het niet binnen een paar
+seconden, dan staat in Operator de knop **Opnieuw verbinden**; in Admin gebruik je **Verbreken** en **Verbinden**.
+
 Als je de COM-poort al weet, vul die dan direct in en kies baudrate, parity en
 slave-adres. Klik op **Verbinden** op de pagina **Verbinding** om de volledige scan over te slaan. **Driver
 zoeken** doorzoekt alle COM-poorten en verbindt zodra de driver is gevonden. Met **Annuleren** stop je
@@ -171,9 +175,11 @@ SQ2 hoog of laag zijn. De PID-waarden voor het vasthouden (`0x00BA`–`0x00BF`) 
 
 **Alles opslaan in driver** bewaart de huidige motor-, systeem-, PID- en
 beveiligingsinstellingen blijvend. Dit gebeurt alleen als je erop klikt en de motor stilstaat.
-Een beweging overschrijft de maximale snelheid en versnelling (`0x0066` en `0x0062`) tijdelijk.
-Daarom zet de app eerst de snelheid en versnelling terug die je het laatst hebt toegepast, of anders de
-waarden die bij het verbinden in de driver stonden. Je ziet ze in de vraag vooraf.
+Een beweging overschrijft de maximale en de standaardwaarde van snelheid en versnelling (`0x0062`,
+`0x0063`, `0x0066` en `0x0067`) tijdelijk. Daarom zet de app die eerst terug: de maximums die je het
+laatst hebt toegepast, of anders de waarden die bij het verbinden in de driver stonden. Een standaardwaarde
+wordt nooit hoger dan het maximum. Je ziet de maximums in de vraag vooraf. Ook een back-up bevat deze
+waarden en niet die van de laatste beweging.
 Weigert de driver een groep, dan slaat de app de andere groepen wel op en meldt welke groep ontbreekt.
 De geteste AQMD3605BLS-B2 weigert de groep Beveiliging (`0x01D0`), ook al staat die in de handleiding.
 
@@ -277,8 +283,8 @@ De simulatie bewaart back-ups en de pincode apart van de echte app. Met `--tk` s
 interface.
 
 Op de echte driver (AQMD3605BLS-B2 met een JK42BLS01, 27 december 2026) zijn getest: verbinden en
-uitlezen, onbelaste bewegingen tot één omwenteling op 60 rpm, en instellingen opslaan. Nog niet op de
-echte motor getest: Stop en Noodrem tijdens een beweging, hogere snelheden, draaien met belasting,
+uitlezen, onbelaste bewegingen op 60 rpm, Stop en Noodrem, en instellingen opslaan. Nog niet op de
+echte motor getest: hogere snelheden, draaien met belasting,
 motor inleren, houdstroom, eindschakelaars, stoppen bij verbindingsverlies of blokkering, en een
 back-up terugzetten.
 
