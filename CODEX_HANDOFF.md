@@ -64,7 +64,7 @@ Stop en Noodrem blijven altijd zichtbaar en bruikbaar, ook bij een open melding.
 - Softwarelimiet kan symmetrisch (+/−), apart per richting of op geen limiet worden ingesteld. Zonder softwarelimiet blijft de 32-bit positiegrens van de driver gelden.
 - Stopknop en noodremknop aanwezig.
 - Bij elke verbinding wordt de huidige positie het nulpunt. Zonder dit gaat de eerste beweging ook naar het nulpunt van de eigen pulsteller van de driver.
-- Motor inleren, motorbeveiliging, vertraging, houdstroom, eindschakelaars, back-ups en alles opslaan in de driver zijn toegevoegd; zie `README.md`. Deze functies zijn alleen met een gesimuleerde driver getest.
+- Motor inleren, motorbeveiliging, vertraging, houdstroom, eindschakelaars, back-ups en alles opslaan in de driver zijn toegevoegd; zie `README.md`. Van deze functies zijn alleen de stroomgrenzen, de stoptijden instellen en het opslaan op de echte driver getest.
 - Alarm-onderdrukkingsschakelaar gebruikt register `0x0099`: de app zet bij verbinding standaard waarde `1` (alarm onderdrukt); waarde `0` laat het driveralarm bij fouten actief.
 - Inklapbare livegrafiek: positie, gewenste positie, snelheid en optioneel fasestroom; meerdere signalen kunnen samen worden getoond en livewaarden staan naast de grafiek.
 - Verversing standaard 100 ms, instelbaar 100–5000 ms; automatisch verversen kan uit.

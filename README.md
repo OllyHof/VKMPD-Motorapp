@@ -275,6 +275,12 @@ py tests/run_simulated_app.py
 De simulatie bewaart back-ups en de pincode apart van de echte app. Met `--tk` start je de vorige
 interface.
 
+Op de echte driver (AQMD3605BLS-B2 met een JK42BLS01, 27 december 2026) zijn getest: verbinden en
+uitlezen, onbelaste bewegingen tot één omwenteling op 60 rpm, en instellingen opslaan. Nog niet op de
+echte motor getest: Stop en Noodrem tijdens een beweging, hogere snelheden, draaien met belasting,
+motor inleren, houdstroom, eindschakelaars, stoppen bij verbindingsverlies of blokkering, en een
+back-up terugzetten.
+
 De simulatie volgt de handleiding. Hoe de echte driver zich gedraagt waar de handleiding niets
 over zegt, kun je er niet mee controleren.
 
