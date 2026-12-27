@@ -489,7 +489,7 @@ class MotorController:
             raise ValueError("Snelheid moet binnen het driverbereik liggen (0,1 Hz t/m 3276,7 Hz).")
         if not 1 <= accel_raw <= 65535:
             raise ValueError("Versnelling ligt buiten het registerbereik van de driver.")
-        # On the real driver, writing 0x0052 and 0x0044 also changes the defaults 0x0063 and 0x0067.
+        # The real driver also lowers the defaults 0x0063 and 0x0067 when the new maximum is below them.
         self.move_limits = {0x0062: accel_raw, 0x0063: accel_raw, 0x0066: speed_raw, 0x0067: speed_raw}
         self._write(0x0066, speed_raw)
         self._write(0x0062, accel_raw)

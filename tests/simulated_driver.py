@@ -139,8 +139,8 @@ class SimulatedDriver:
         if address == 0x0053:
             value = min(value, self.registers[0x0064])
         self.registers[address] = value
-        if address in (0x0044, 0x0052):  # as measured on the real driver
-            self.registers[0x0067 if address == 0x0044 else 0x0063] = value
+        if address in (0x0062, 0x0066):  # as seen on the real driver: a default is never above its maximum
+            self.registers[address + 1] = min(self.registers[address + 1], value)
         if address == 0x0040:
             self._halt()
         elif address == 0x0047:

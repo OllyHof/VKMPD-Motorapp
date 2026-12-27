@@ -175,8 +175,8 @@ SQ2 hoog of laag zijn. De PID-waarden voor het vasthouden (`0x00BA`–`0x00BF`) 
 
 **Alles opslaan in driver** bewaart de huidige motor-, systeem-, PID- en
 beveiligingsinstellingen blijvend. Dit gebeurt alleen als je erop klikt en de motor stilstaat.
-Een beweging overschrijft de maximale en de standaardwaarde van snelheid en versnelling (`0x0062`,
-`0x0063`, `0x0066` en `0x0067`) tijdelijk. Daarom zet de app die eerst terug: de maximums die je het
+Een beweging overschrijft de maximale snelheid en versnelling en kan de standaardwaarden verlagen (`0x0062`,
+`0x0063`, `0x0066` en `0x0067`). Daarom zet de app die eerst terug: de maximums die je het
 laatst hebt toegepast, of anders de waarden die bij het verbinden in de driver stonden. Een standaardwaarde
 wordt nooit hoger dan het maximum. Je ziet de maximums in de vraag vooraf. Ook een back-up bevat deze
 waarden en niet die van de laatste beweging.

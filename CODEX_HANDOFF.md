@@ -119,7 +119,7 @@ Motor: JK42BLS01 (volgens leveranciers 24 V, 1,8 A, 8 polen, 4000 rpm), 23,9 V, 
 - Na een beweging en na een stop blijft `0x0020` op 1000 (100% PWM) staan, met 0 A en stilstaande as. `is_moving()` houdt daar rekening mee.
 - `0x0034` geeft 65535 zolang het aantal motorpolen (`0x0073`) op 0 staat.
 - De driver meldt een beweging klaar binnen de toegestane positiefout (`0x0071`). Bij de waarde 2 telde een beweging van 6 pulsen er maar 4. Een stap van 15° is maar 1 puls.
-- Schrijven naar `0x0052` en `0x0044` verandert ook `0x0063` en `0x0067`.
+- Een lager maximum in `0x0062` of `0x0066` verlaagt ook de standaardwaarde in `0x0063` of `0x0067`. Een hoger maximum zet die niet terug. Dit is afgeleid uit de uitgelezen waarden; de handleiding noemt het niet.
 - Met positiefout 0, 60 rpm en houdstroom 0 kwam een beweging van 6 pulsen vooruit uit op 5, en terug precies op het beginpunt. Het laatste stukje duurde ongeveer 3 seconden.
 - De echte driver weigert opslagopdracht `0x01D0` (groep Beveiliging) met Modbus-fout 0x02, terwijl de handleiding die op p. 124 noemt. De app slaat de andere groepen op en meldt dit.
 - Eén omwenteling (24 pulsen) op 60 rpm met positiefout 0: vooruit 23 pulsen, terug precies op het beginpunt. De snelheid was ongeveer 60 rpm. Beide keren bleef de motor vooruit dus 1 puls (15°) achter, ongeacht de afstand.
