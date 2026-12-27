@@ -37,7 +37,7 @@ De vorige interface (Tkinter) zit nog in de projectmap. Je start haar met `py mo
 - `motor_app.py` controleert de pakketten en start de app.
 - `interface/` bevat het scherm in PySide6. `session.py` verbindt het scherm met de driver, elke pagina
   heeft een eigen bestand en `style.py` bevat alle kleuren.
-- `app_settings.py` bewaart de pincode en de startmodus in het Windows-register.
+- `app_settings.py` bewaart de pincode, de startmodus en de positielimiet in het Windows-register.
 - `licenses/` bevat de licenties van Qt, Python en pySerial.
 - `tk_app.py` bevat de vorige interface.
 - `app_logic.py` bevat berekeningen, invoercontrole en statusteksten.
@@ -249,6 +249,10 @@ busspanning (0x0038) en PWM-duty (0x0020, negatief bij achteruit). Er is geen af
 back-EMF-register beschreven in de driverhandleiding. De app verwacht 8 motorpolen (0x0073) en
 overbrengingsratio 1,0 (0x0074) en toont een melding als de driver iets anders heeft; de app
 verandert ze niet automatisch.
+De app onthoudt de positielimiet die je het laatst hebt toegepast, ook **Geen limiet**, en gebruikt die weer
+bij de volgende start. In Operator staat de grens boven het vak voor de positie. Snelheid en versnelling
+onthoudt de app niet.
+
 De softwarematige positielimiet kan symmetrisch (±), apart voor de positieve en
 negatieve richting, of op **Geen limiet** worden gezet. Bij de twee limietmodi geldt
 de grens vanaf het sessienulpunt en moet het doel binnen de ingestelde grens vallen.

@@ -10,8 +10,8 @@ import time
 from PySide6.QtCore import QObject, QTimer, Signal
 
 import driver_tasks
-from app_logic import (LIMIT_SWITCH_MODES, LIMIT_SWITCHES_OFF, SEPARATE, SYMMETRIC, UNIT_SYMBOLS, UNLIMITED,
-                       ChartHistory, high_current_question, motion_maximums, parse_register, poll_interval,
+from app_logic import (LIMIT_SWITCH_MODES, LIMIT_SWITCHES_OFF, POSITION_LIMIT_MODES, SEPARATE, SYMMETRIC,
+                       UNIT_SYMBOLS, UNLIMITED, ChartHistory, high_current_question, motion_maximums, parse_register, poll_interval,
                        setting_raw, speed_symbol, unit_factor)
 from driver_settings import BY_ADDRESS
 from driver_worker import DriverWorker
@@ -23,6 +23,7 @@ from motor_learning import MotorLearning
 HISTORY = 3000  # samples for the graph: 5 minutes at the fastest refresh
 PARTLY_APPLIED = ("Dit is onderbroken door een stopcommando. Mogelijk is maar een deel toegepast. "
                   "Controleer de waarden en pas ze zo nodig opnieuw toe.")
+LIMIT_KEYS = ("limit", "limit_plus", "limit_minus")
 LOST_AFTER = 3  # seconds without an answer before the user is asked to do something
 LEARNING_BUSY = "De motor wordt ingeleerd. Wacht tot dat klaar is of stop de motor."
 
@@ -32,6 +33,7 @@ class Session(QObject):
     notice = Signal(str, str)                   # title and text that the user must see
     question = Signal(str, str, str, object)    # title, text, text of the yes button, callback
     connected = Signal(str, int, str, int)      # port, baud rate, parity, address
+    limit_applied = Signal()                    # another position limit is in use
 
     def __init__(self):
         super().__init__()
@@ -532,6 +534,23 @@ class Session(QObject):
             if key not in ("limit_mode", "pulses") and factor != 1:
                 text = field_text(read_number(text, "") * factor)
             self.fields.load(key, text)
+        if "limit_mode" in local:
+            self.limit_applied.emit()
+        self.changed.emit()
+
+    # The limit is kept in degrees, whatever unit is on the screen.
+    def position_limit(self):
+        """Return (place in POSITION_LIMIT_MODES, both sides, plus, minus) in degrees."""
+        factor = unit_factor(self.unit, "graden")
+        return (POSITION_LIMIT_MODES.index(self.fields.used["limit_mode"]),
+                *(round(self.fields.number(key) * factor, 6) for key in LIMIT_KEYS))
+
+    def restore_position_limit(self, limit):
+        mode, *degrees = limit
+        factor = unit_factor("graden", self.unit)
+        self.fields.load("limit_mode", POSITION_LIMIT_MODES[mode])
+        for key, value in zip(LIMIT_KEYS, degrees):
+            self.fields.load(key, field_text(value * factor))
         self.changed.emit()
 
     def set_alarm(self, off):

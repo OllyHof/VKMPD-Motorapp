@@ -24,6 +24,12 @@ def target_text(target):
     return f"{text}, {whole}{f' en {degrees(rest)}' if rest else ''} vanaf nul"
 
 
+def limit_text(limit):
+    """Describe the position limit, so everyone sees which one is in use."""
+    mode, both, plus, minus = limit
+    return (f"grens ±{degrees(both)}", f"grens {degrees(-minus)} tot {degrees(plus)}", "geen grens")[mode]
+
+
 class SideStatus(QFrame):
     """Two lines of status that turn amber when something is wrong."""
     def __init__(self):
@@ -113,6 +119,7 @@ class OperatorView(QFrame):
             steps.append(row(*(button(f"{'−' if size < 0 else '+'} {abs(size)}°", "dark",
                                       lambda size=size: self.session.step(size, UNIT), height=72)
                                for size in sizes), spacing=14))
+        self.goto_label = label("Ga naar positie", 18, 600)
         self.target = QLineEdit("0°")
         self.target.setObjectName("target")
         self.target.setAccessibleName("Ga naar positie")
@@ -125,7 +132,7 @@ class OperatorView(QFrame):
         goto.setStretch(1, 1)
         self.zero_button = button("Terug naar nul", "dark", self.back_to_zero, height=72)
         return self._panel(label("Stap vanaf hier", 18, 600), *steps, 10,
-                           label("Ga naar positie", 18, 600), goto, self.zero_button)
+                           self.goto_label, goto, self.zero_button)
 
     def _lost_panel(self):
         self.search_button = button("Opnieuw verbinden", "amber", self.session.scan, height=72)
@@ -170,6 +177,7 @@ class OperatorView(QFrame):
         if session.learning_busy or session.controller.zero_lost:
             position = target = None  # the angle of the shaft is not known now
         self.dial.show_position(position, target)
+        self.goto_label.setText(f"Ga naar positie, {limit_text(session.position_limit())}")
         self.target_mark.setVisible(target is not None)
         self.target_label.setText("" if target is None else target_text(target))
         if target != self.shown_target:

@@ -30,6 +30,15 @@ class AppSettingsTest(unittest.TestCase):
         again = AppSettings(self.path)
         self.assertFalse(again.ask_pin or again.start_in_operator)
 
+    def test_position_limit_is_kept_and_checked(self):
+        self.assertIsNone(self.settings.position_limit)
+        self.settings.position_limit = (1, 360.0, 1800.0, 30.5)
+        self.assertEqual(AppSettings(self.path).position_limit, (1, 360.0, 1800.0, 30.5))
+        for wrong in ("", "x", "[]", "3", '["none", 1, 2]', '["other", 1, 2, 3]', '["symmetric", -1, 2, 3]',
+                      '["symmetric", NaN, 2, 3]', '["symmetric", null, 2, 3]'):
+            self.settings._write("PositionLimit", wrong)
+            self.assertIsNone(self.settings.position_limit, wrong)
+
     def test_pin_is_not_readable(self):
         self.settings.set_pin("2741")
         stored = self.settings._read("AdminPin")

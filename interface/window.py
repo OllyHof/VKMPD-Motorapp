@@ -25,6 +25,10 @@ class MainWindow(QWidget):
         self.setWindowTitle(TITLE)
         self.session = Session()
         self.settings = settings or AppSettings()
+        limit = self.settings.position_limit
+        if limit:
+            self.session.restore_position_limit(limit)
+        self.session.limit_applied.connect(self._save_limit)
         self.close_question, self.close_confirmed = None, False
         self.operator = OperatorView(self.session)
         self.overlay = Overlay(self)
@@ -77,6 +81,13 @@ class MainWindow(QWidget):
         self.admin.pages["Verbinding"].show_access()
         self.session.say("Pincode opgeslagen")
         return True
+
+    def _save_limit(self):
+        try:
+            self.settings.position_limit = self.session.position_limit()
+        except OSError as exc:
+            self.session.notice.emit("Positielimiet", "De positielimiet werkt nu wel, maar is niet bewaard voor de "
+                                                      f"volgende keer: {exc}")
 
     def show_mode(self, mode):
         self.views.setCurrentWidget(self.admin if mode == "admin" else self.operator)

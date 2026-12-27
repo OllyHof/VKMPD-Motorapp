@@ -1,13 +1,16 @@
-"""Settings of the app itself, in the Windows registry of the current user: PIN and start mode."""
+"""Settings of the app itself, in the Windows registry of the current user: PIN, start mode and position limit."""
 from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+import math
 import os
 
 SETTINGS_PATH = r"Software\VKMPD\Motorbediening"
 PIN_LENGTH = 4
 ROUNDS = 300_000
+LIMIT_MODES = ("symmetric", "separate", "none")
 
 
 def _hash(pin, salt, rounds):
@@ -50,6 +53,23 @@ class AppSettings:
     @start_in_operator.setter
     def start_in_operator(self, value):
         self._write("StartInOperator", int(value))
+
+    @property
+    def position_limit(self):
+        """Return (place in LIMIT_MODES, both sides, plus, minus) in degrees, or None when not usable."""
+        try:
+            mode, *degrees = json.loads(self._read("PositionLimit"))
+            both, plus, minus = map(float, degrees)
+            if all(math.isfinite(value) and value > 0 for value in (both, plus, minus)):
+                return LIMIT_MODES.index(mode), both, plus, minus
+        except (TypeError, ValueError):
+            pass
+        return None
+
+    @position_limit.setter
+    def position_limit(self, value):
+        mode, *degrees = value
+        self._write("PositionLimit", json.dumps([LIMIT_MODES[mode], *degrees]))
 
     def _stored_pin(self):
         """Return (rounds, salt, hash), or None when there is no usable PIN."""

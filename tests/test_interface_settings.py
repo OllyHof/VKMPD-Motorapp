@@ -3,6 +3,7 @@ import struct
 import unittest
 
 from app_logic import SEPARATE
+from interface import window
 from interface_case import InterfaceTest
 
 
@@ -68,6 +69,28 @@ class SettingsTest(InterfaceTest):
         self.do(self.page.footer.apply_button.click)
         self.do(lambda: self.session.move_to(-60, "graden"))
         self.assertIn("limiet", self.dialog())
+
+    def test_position_limit_is_remembered_in_every_unit(self):
+        self.session.set_unit("rotaties")
+        self.type(self.page.limits["limit"], "5")
+        self.assertIsNone(self.settings.position_limit)  # not applied yet
+        self.page.footer.apply_button.click()
+        self.assertEqual(self.settings.position_limit[:2], (0, 1800))
+        again = window.MainWindow(backup_store=self.backups, settings=self.settings)
+        self.addCleanup(again.close)
+        fields = again.session.fields
+        self.assertEqual((fields.used["limit"], fields.text["limit"]), ("1800", "1800"))
+        self.assertEqual((fields.used["speed"], again.operator.goto_label.text()),
+                         ("18000", "Ga naar positie, grens ±1800°"))
+
+    def test_remembered_limit_stops_a_move(self):
+        self.settings.position_limit = (1, 360, 90, 30)
+        self.session.restore_position_limit(self.settings.position_limit)
+        self.connect()
+        self.assertIn("grens −30° tot 90°", self.window.operator.goto_label.text())
+        self.do(lambda: self.session.move_to(-45, "graden"))
+        self.assertIn("limiet", self.dialog())
+        self.assertEqual(self.driver.moves, [])
 
     def test_too_high_speed_is_lowered(self):
         self.connect()
