@@ -123,3 +123,4 @@ Motor: JK42BLS01 (volgens leveranciers 24 V, 1,8 A, 8 polen, 4000 rpm), 23,9 V, 
 - Met positiefout 0, 60 rpm en houdstroom 0 kwam een beweging van 6 pulsen vooruit uit op 5, en terug precies op het beginpunt. Het laatste stukje duurde ongeveer 3 seconden.
 - De echte driver weigert opslagopdracht `0x01D0` (groep Beveiliging) met Modbus-fout 0x02, terwijl de handleiding die op p. 124 noemt. De app slaat de andere groepen op en meldt dit.
 - Eén omwenteling (24 pulsen) op 60 rpm met positiefout 0: vooruit 23 pulsen, terug precies op het beginpunt. De snelheid was ongeveer 60 rpm. Beide keren bleef de motor vooruit dus 1 puls (15°) achter, ongeacht de afstand.
+- Opslaan getest: na uit- en aanzetten stonden de waarden van de groepen Motor en Systeem er nog, en de motor is nog steeds ingeleerd (`0x0075` = 1).
