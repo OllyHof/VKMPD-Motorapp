@@ -4,14 +4,9 @@ import tkinter as tk
 import unittest
 from unittest import mock
 
-import motor_app
-import motor_controller
+import tk_app
 from motor_controller import MotorController
 from simulated_driver import SimulatedDriver, connected_to
-
-# The app imports these only after its start-up check for missing packages.
-for name in ("MAX_RPM", "MotorController", "MoveTooSmall"):
-    setattr(motor_app, name, getattr(motor_controller, name))
 
 
 class MemoryStore:
@@ -43,8 +38,8 @@ class AppTest(unittest.TestCase):
 
         for patch in (connected_to(self.driver),
                       mock.patch.object(MotorController, "available_ports", staticmethod(lambda: ["COM1"])),
-                      mock.patch.object(motor_app, "BackupStore", MemoryStore),
-                      *(mock.patch.object(motor_app.messagebox, kind, box(kind))
+                      mock.patch.object(tk_app, "BackupStore", MemoryStore),
+                      *(mock.patch.object(tk_app.messagebox, kind, box(kind))
                         for kind in ("showinfo", "showwarning", "showerror", "askyesno"))):
             patch.start()
             self.addCleanup(patch.stop)
@@ -52,7 +47,7 @@ class AppTest(unittest.TestCase):
         self.root.withdraw()
         self.errors = []
         self.root.report_callback_exception = lambda *error: self.errors.append(error)
-        self.app = motor_app.MotorApp(self.root)
+        self.app = tk_app.MotorApp(self.root)
         self.addCleanup(self.close)
 
     def close(self):
@@ -135,18 +130,17 @@ class AppTest(unittest.TestCase):
         app = self.app
         self.connect()
         self.assertEqual(app.setting_values[0x006A].get(), "4,8")
-        fields = tuple(dict(motor_app.PROTECTION_FIELDS))
         app.setting_values[0x006A].set("4,5")
         app.setting_values[0x008E].set("1.5")
-        self.do(lambda: app.apply_settings(fields))
+        self.do(app.apply_protection)
         self.assertEqual((self.driver.registers[0x006A], self.driver.registers[0x008E]), (450, 15))
         app.setting_values[0x006A].set("6")
         self.answer = False
-        self.do(lambda: app.apply_settings(fields))
+        self.do(app.apply_protection)
         self.assertIn("te heet", self.last_box())
         self.assertEqual(self.driver.registers[0x006A], 450)
         app.setting_values[0x006A].set("x")
-        self.do(lambda: app.apply_settings(fields))
+        self.do(app.apply_protection)
         self.assertIn("geldig getal", self.last_box())
 
     def test_holding_card(self):
@@ -273,7 +267,7 @@ class AppTest(unittest.TestCase):
         def tick_all():
             dialog = next(w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel))
             start = next(b for row in dialog.winfo_children() for b in row.winfo_children()
-                         if isinstance(b, motor_app.PillButton))
+                         if isinstance(b, tk_app.PillButton))
             states.append(start.enabled)
             for check in dialog.winfo_children():
                 if check.winfo_class() == "TCheckbutton":

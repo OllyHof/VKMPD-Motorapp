@@ -18,7 +18,11 @@ commando om de pakketten later handmatig te installeren.
 
 ## Projectbestanden
 
-- `motor_app.py` bevat het scherm en de bedieningselementen.
+- `motor_app.py` controleert de pakketten en start de app.
+- `tk_app.py` bevat het scherm en de bedieningselementen.
+- `app_logic.py` bevat berekeningen, invoercontrole en statusteksten.
+- `driver_tasks.py` bevat complete taken, zoals verbinden en een back-up terugzetten.
+- `motor_learning.py` bevat de stappen van het inleren.
 - `motor_controller.py` bevat Modbus-communicatie, positieomrekening en de bewegingslimieten.
 - `driver_settings.py` bevat de lijst met driverinstellingen en de opslag van back-ups.
 - `requirements.txt` bevat de externe Python-pakketten.
