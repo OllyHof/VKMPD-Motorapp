@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QGridLayout, QSizePolicy, QWidget
 
 from app_logic import describe
 from interface import style
+from interface.scope import ScopePanel
 from interface.text import degrees, dutch, read_number
 from interface.widgets import Entry, button, card, column, label, labelled, row
 
@@ -22,7 +23,9 @@ class MotionPage(QWidget):
         bottom = row(self._move_card(), self._status_card(), spacing=14)
         bottom.setStretch(0, 1)
         bottom.setStretch(1, 1)
-        self.setLayout(column(bottom, None, spacing=14, margins=(20, 18, 20, 18)))
+        self.scope = ScopePanel(session)
+        self.setLayout(column(self.scope, bottom, spacing=14, margins=(20, 18, 20, 18)))
+        self.layout().setStretch(0, 1)
         session.changed.connect(self.refresh)
         session.fields.changed.connect(lambda _key: self._show_step())
         self._show_step()

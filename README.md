@@ -63,7 +63,10 @@ in beeld en blijven werken als er een melding of vraag openstaat.
   positie of terug naar nul. Druk je op een stap terwijl de motor nog beweegt, dan telt die bij het
   doel op. Raakt de motor geblokkeerd, dan legt het scherm uit wat je moet doen. Operator werkt
   altijd in graden en kan het nulpunt niet veranderen.
-- In Admin staan op de pagina **Bedienen** de bediening en alle meetwaarden.
+- In Admin staan op de pagina **Bedienen** de grafiek, de bediening en alle meetwaarden. De grafiek werkt
+  als een oscilloscoop: elk signaal heeft een eigen schaal, die boven de grafiek staat. Klik op zo'n
+  vak om de lijn te verbergen. Met **Korter** en **Langer** kies je 2 seconden tot 5 minuten, met **Beeld
+  vastzetten** kun je rustig kijken terwijl het meten doorgaat.
 - In Admin kies je op de pagina **Verbinding** zelf de poort, en lees of schrijf je registers.
   **Verbreken** kan alleen als de motor stilstaat, omdat je hem daarna niet meer kunt stoppen.
 

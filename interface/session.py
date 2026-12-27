@@ -5,16 +5,19 @@ how to show them. Driver work runs in the background thread of DriverWorker.
 """
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import QObject, QTimer, Signal
 
 import driver_tasks
-from app_logic import UNLIMITED, SYMMETRIC, parse_register, poll_interval, unit_factor
+from app_logic import SYMMETRIC, UNLIMITED, ChartHistory, parse_register, poll_interval, unit_factor
 from driver_worker import DriverWorker
 from interface.fields import Fields
 from interface.text import field_text
 from motor_controller import Interrupted, MotorController
 from motor_learning import MotorLearning
 
+HISTORY = 3000  # samples for the graph: 5 minutes at the fastest refresh
 LEARNING_BUSY = "De motor wordt ingeleerd. Wacht tot dat klaar is of stop de motor."
 
 
@@ -38,6 +41,7 @@ class Session(QObject):
         self.move_state = None      # None, "moving" or "stopped"
         self.desired = None         # target of the last movement, in self.unit
         self.blocked = False        # a movement was cut off by a blockage and not repeated yet
+        self.history = ChartHistory(HISTORY)
         self.fields = Fields()
         self.live = True
         self.always_live = False    # Operator mode needs live values to follow a movement
@@ -172,6 +176,7 @@ class Session(QObject):
     def _forget_movement(self):
         self.telemetry = self.move_state = self.desired = None
         self.blocked = False
+        self.history.clear()
 
     def _start(self, port, baudrate, parity, address, identity, session, unit):
         self.link, self.silent = "on", False
@@ -233,6 +238,7 @@ class Session(QObject):
             self.desired = data.position
         if self.move_state == "moving" and data.stall_state:
             self.blocked = True
+        self.history.add(time.monotonic(), data, self.desired)
         self.changed.emit()
 
     def _poll_failed(self, exc):
@@ -290,6 +296,7 @@ class Session(QObject):
 
     def _zero_is_here(self):
         self.desired, self.blocked = 0.0, False
+        self.history.clear()
         if self.move_state != "moving":
             self.move_state = None
         if self.telemetry:
