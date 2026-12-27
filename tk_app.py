@@ -17,7 +17,7 @@ from app_logic import (LIMIT_SWITCH_MODES, LIMIT_SWITCHES_OFF, POSITION_LIMIT_MO
                        unit_factor)
 from driver_settings import BY_ADDRESS, BackupStore, parse_backup
 from driver_worker import DriverWorker
-from motor_controller import Interrupted, MotorController, MoveTooSmall
+from motor_controller import SAVED_GROUPS, Interrupted, MotorController, MoveTooSmall
 from motor_learning import MotorLearning
 
 COLORS = {
@@ -1307,6 +1307,12 @@ class MotorApp:
     def save_all(self):
         title, unit = "Alles opslaan in driver", self.units.get()
 
+        def saved(refused):
+            if refused:
+                messagebox.showwarning(title, driver_tasks.not_stored_text(SAVED_GROUPS, refused))
+            else:
+                self.status.set("Alle instellingen zijn blijvend in de driver opgeslagen")
+
         def ask(values):
             (speed, acceleration), alarm = values
             if messagebox.askyesno(
@@ -1315,8 +1321,7 @@ class MotorApp:
                            f"Maximale versnelling: {acceleration:.6g} {UNIT_SYMBOLS[unit]}/s²\n"
                            f"Alarm bij driverfout: {'onderdrukt' if alarm else 'actief'}\n\n"
                            "Andere maximums opslaan? Kies Nee en klik eerst op ‘Limieten toepassen’."):
-                self._run(self.controller.save_all, lambda _result: self.status.set(
-                    "Alle instellingen zijn blijvend in de driver opgeslagen"), title,
+                self._run(self.controller.save_all, saved, title,
                     interrupted="Het opslaan is onderbroken door een stopcommando. Sla de instellingen opnieuw op.")
         # Reading the alarm first gives the clearest message when no driver is connected.
         self._run(lambda: (self.controller.read_register(0x0099),
@@ -1418,11 +1423,11 @@ class MotorApp:
                 messagebox.showinfo(title, "De driver heeft al precies deze instellingen.")
             elif self._confirm_restore(changes, skipped):
                 self._run(lambda: driver_tasks.restore(self.controller, changes, unit),
-                          lambda restored: self._restored(restored, len(changes), unit), title,
+                          lambda restored: self._restored(restored, changes, unit), title,
                           interrupted=PARTLY_APPLIED)
         self._run(lambda: driver_tasks.prepare_restore(self.controller, backup), compared, title)
 
-    def _restored(self, restored, count, unit):
+    def _restored(self, restored, changes, unit):
         self.alarm_suppressed.set(restored.alarm)
         self.alarm_register_value = restored.alarm
         for variables in self.pid_values.values():
@@ -1438,8 +1443,12 @@ class MotorApp:
             messagebox.showwarning(
                 "Back-up terugzetten", f"De driver heeft deze instellingen niet overgenomen:\n{names}\n\n"
                 "Er is niets blijvend opgeslagen. De overige instellingen gelden tot de driver opnieuw start.")
+        elif restored.refused:
+            groups = dict.fromkeys(setting.group for setting, _now, _new in changes)
+            messagebox.showwarning("Back-up terugzetten", "De back-up is teruggezet.\n\n"
+                                   + driver_tasks.not_stored_text(groups, restored.refused))
         else:
-            self.status.set(f"Back-up teruggezet en opgeslagen in de driver · {count} instellingen gewijzigd")
+            self.status.set(f"Back-up teruggezet en opgeslagen in de driver · {len(changes)} instellingen gewijzigd")
 
     def _refresh_backups(self, select=None):
         try:

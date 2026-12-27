@@ -171,7 +171,7 @@ class BackupPage(QWidget):
 
             def write():
                 session.run(lambda: driver_tasks.restore(session.controller, changes, unit),
-                            lambda restored: self._restored(title, restored, len(changes)), failed=failed)
+                            lambda restored: self._restored(title, restored, changes), failed=failed)
             self.show_dialog(RestoreDialog(backup, changes, skipped, write))
 
         def failed(exc):
@@ -179,15 +179,19 @@ class BackupPage(QWidget):
             session.reload_settings()  # A part may have been written.
         session.run(lambda: driver_tasks.prepare_restore(session.controller, backup), compared, title)
 
-    def _restored(self, title, restored, count):
+    def _restored(self, title, restored, changes):
         self.session.settings_replaced(restored.alarm)
         if restored.failed:
             names = "\n".join(f"• {setting.name} (0x{setting.address:04X})" for setting in restored.failed)
             self.session.notice.emit(title, f"De driver heeft deze instellingen niet overgenomen:\n{names}\n\n"
                                      "Er is niets blijvend opgeslagen. De overige instellingen gelden tot de driver "
                                      "opnieuw start.")
+        elif restored.refused:
+            groups = dict.fromkeys(setting.group for setting, _now, _new in changes)
+            self.session.notice.emit(title, "De back-up is teruggezet.\n\n"
+                                     + driver_tasks.not_stored_text(groups, restored.refused))
         else:
-            self.session.say(f"Back-up teruggezet en opgeslagen in de driver, {count} gewijzigd")
+            self.session.say(f"Back-up teruggezet en opgeslagen in de driver, {len(changes)} gewijzigd")
 
     def delete(self, key, backup):
         title = "Back-up verwijderen"

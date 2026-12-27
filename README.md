@@ -173,6 +173,8 @@ beveiligingsinstellingen blijvend. Dit gebeurt alleen als je erop klikt en de mo
 Een beweging overschrijft de maximale snelheid en versnelling (`0x0066` en `0x0062`) tijdelijk.
 Daarom zet de app eerst de snelheid en versnelling terug die je het laatst hebt toegepast, of anders de
 waarden die bij het verbinden in de driver stonden. Je ziet ze in de vraag vooraf.
+Weigert de driver een groep, dan slaat de app de andere groepen wel op en meldt welke groep ontbreekt.
+De geteste AQMD3605BLS-B2 weigert de groep Beveiliging (`0x01D0`), ook al staat die in de handleiding.
 
 ## Back-up van driverinstellingen
 

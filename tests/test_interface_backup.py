@@ -62,6 +62,16 @@ class BackupTest(InterfaceTest):
         self.assertIn("niets blijvend", self.dialog())
         self.assertEqual(self.driver.stored, [])
 
+    def test_restore_tells_what_was_not_stored(self):
+        self.make()
+        self.driver.unwritable.add(0x0160)
+        self.driver.registers[0x006C] = 100
+        self.press(0)
+        self.answer()
+        self.assertEqual((self.driver.registers[0x006C], self.driver.stored), (200, []))
+        self.assertIn("teruggezet", self.dialog())
+        self.assertIn("Niet opgeslagen: Motor", self.dialog())
+
     def test_delete_asks_first(self):
         self.make()
         self.press(2)

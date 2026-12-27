@@ -14,6 +14,7 @@ from driver_settings import BY_ADDRESS, GROUPS, setting_blocks
 
 DEFAULT_BAUD = 9600
 MOTOR_POLES = 8
+SAVED_GROUPS = ("Motor", "Systeem", "PID", "Beveiliging")
 MAX_RPM = 3000
 
 
@@ -608,17 +609,26 @@ class MotorController:
         return self.deceleration(unit)
 
     def store_groups(self, groups):
-        """Store the current values of these setting groups in the driver's memory."""
+        """Store these setting groups in the driver's memory; return the groups that it refused."""
+        stored, refused = [], []
         connection = self.client.connection if self.client else None
         previous = connection.timeout if connection else None
         try:
             if connection:
                 connection.timeout = 2  # Writing to permanent memory can take longer.
             for group in groups:
-                self._write(GROUPS[group], 1)
+                try:
+                    self._write(GROUPS[group], 1)
+                    stored.append(group)
+                except ModbusError as exc:
+                    if not exc.answered:
+                        raise ModbusError(f"{exc}\n\nWel opgeslagen: {', '.join(stored) or 'niets'}. "
+                                          f"Niet bevestigd: {group}. Sla de instellingen opnieuw op.") from exc
+                    refused.append(group)  # For example protection, 0x01D0, on the real driver.
         finally:
             if connection and connection.is_open:
                 connection.timeout = previous
+        return refused
 
     def wanted_maximums(self, unit):
         """Return the maximum speed and acceleration that save_all stores."""
@@ -626,7 +636,7 @@ class MotorController:
         return self.wanted_limits[0x0066] / per_unit, self.wanted_limits[0x0062] / per_unit
 
     def save_all(self):
-        """Store all settings this app can change, so they survive a driver restart."""
+        """Store all settings this app can change; return the groups that the driver refused."""
         if self.is_moving():
             raise RuntimeError("De motor staat niet stil. Stop de motor eerst.")
         failed = self.write_settings(
@@ -634,7 +644,7 @@ class MotorController:
         if failed:
             raise RuntimeError("De driver heeft de maximale snelheid of versnelling niet overgenomen. "
                                "Er is niets opgeslagen.")
-        self.store_groups(("Motor", "Systeem", "PID", "Beveiliging"))
+        return self.store_groups(SAVED_GROUPS)
 
     def is_moving(self):
         """True while the driver outputs power or the Hall sensors see rotation.

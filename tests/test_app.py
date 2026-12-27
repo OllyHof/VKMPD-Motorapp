@@ -266,6 +266,9 @@ class AppTest(unittest.TestCase):
         self.answer = True
         self.do(self.app.save_all)
         self.assertEqual(len(self.driver.stored), 4)
+        self.driver.unwritable.add(0x01D0)
+        self.do(self.app.save_all)
+        self.assertIn("Niet opgeslagen: Beveiliging", self.last_box())
 
     def test_learning_succeeds(self):
         app = self.app

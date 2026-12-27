@@ -17,7 +17,7 @@ from driver_settings import BY_ADDRESS
 from driver_worker import DriverWorker
 from interface.fields import Fields
 from interface.text import field_text, read_number
-from motor_controller import Interrupted, MotorController
+from motor_controller import SAVED_GROUPS, Interrupted, MotorController
 from motor_learning import MotorLearning
 
 HISTORY = 3000  # samples for the graph: 5 minutes at the fastest refresh
@@ -529,9 +529,14 @@ class Session(QObject):
                 text += "\n\nLet op: wijzigingen die je nog niet hebt toegepast, worden niet opgeslagen."
             self.question.emit(title, text, "Opslaan", save)
 
+        def saved(refused):
+            if refused:
+                self.notice.emit(title, driver_tasks.not_stored_text(SAVED_GROUPS, refused))
+            else:
+                self.say("Alle instellingen zijn blijvend in de driver opgeslagen")
+
         def save():
-            self.run(self.controller.save_all,
-                     lambda _result: self.say("Alle instellingen zijn blijvend in de driver opgeslagen"), title,
+            self.run(self.controller.save_all, saved, title,
                      interrupted="Het opslaan is onderbroken door een stopcommando. Sla de instellingen opnieuw op.")
         # Reading the alarm first gives the clearest message when no driver is connected.
         self.run(lambda: (self.controller.read_register(0x0099), self.controller.wanted_maximums(unit)), ask, title)

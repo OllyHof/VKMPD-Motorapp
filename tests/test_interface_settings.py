@@ -169,6 +169,15 @@ class SettingsTest(InterfaceTest):
         self.answer()
         self.assertEqual(len(self.driver.stored), 4)
 
+    def test_save_all_tells_what_was_not_stored(self):
+        self.driver.unwritable.add(0x01D0)  # as the real driver does
+        self.connect()
+        self.do(self.page.footer.save_button.click)
+        self.answer()
+        self.assertEqual(self.driver.stored, [0x0160, 0x0180, 0x01C0])
+        self.assertIn("opgeslagen: Motor, Systeem, PID.", self.dialog())
+        self.assertIn("Niet opgeslagen: Beveiliging", self.dialog())
+
 
 if __name__ == "__main__":
     unittest.main()

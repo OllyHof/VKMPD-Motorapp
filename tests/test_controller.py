@@ -71,6 +71,24 @@ class ControllerTest(unittest.TestCase):
         self.controller.save_all()
         self.assertEqual((self.driver.registers[0x0066], self.driver.registers[0x0062]), (400, 1000))
 
+    def test_save_all_goes_on_after_a_refused_group(self):
+        self.assertEqual(self.controller.save_all(), [])
+        self.driver.stored.clear()
+        self.driver.unwritable.add(0x0180)
+        self.assertEqual(self.controller.save_all(), ["Systeem"])
+        self.assertEqual(self.driver.stored, [0x0160, 0x01C0, 0x01D0])
+
+    def test_lost_answer_while_storing_names_what_was_stored(self):
+        write = self.controller._write
+
+        def lost(address, value):
+            if address == 0x01C0:
+                raise ModbusError("Geen antwoord")
+            write(address, value)
+        with mock.patch.object(self.controller, "_write", lost):
+            with self.assertRaisesRegex(ModbusError, "Wel opgeslagen: Motor, Systeem. Niet bevestigd: PID"):
+                self.controller.save_all()
+
     def test_save_all_needs_a_still_motor_and_accepted_values(self):
         self.driver.registers[0x0022] = 65000
         with self.assertRaisesRegex(RuntimeError, "stil"):

@@ -37,8 +37,17 @@ class Applied(NamedTuple):
 
 class Restored(NamedTuple):
     failed: list
+    refused: list         # groups that the driver did not store
     alarm: int
     fields: Fields
+
+
+def not_stored_text(groups, refused):
+    """Explain which setting groups the driver stored and which ones it refused."""
+    stored = [group for group in groups if group not in refused]
+    return (f"Blijvend opgeslagen: {', '.join(stored) or 'niets'}.\n"
+            f"Niet opgeslagen: {', '.join(refused)}. De driver weigert het opslaan van deze groep. "
+            "Wijzigingen daarin gelden tot de driver opnieuw start.")
 
 
 def read_fields(controller, unit):
@@ -183,6 +192,6 @@ def restore(controller, changes, unit):
     if controller.is_moving():
         raise RuntimeError("De motor staat niet stil. Stop de motor eerst.")
     failed = controller.write_settings([(setting, new) for setting, _now, new in changes])
-    if not failed:
-        controller.store_groups(dict.fromkeys(setting.group for setting, _now, _new in changes))
-    return Restored(failed, controller.read_register(0x0099), read_fields(controller, unit))
+    refused = [] if failed else controller.store_groups(
+        dict.fromkeys(setting.group for setting, _now, _new in changes))
+    return Restored(failed, refused, controller.read_register(0x0099), read_fields(controller, unit))
