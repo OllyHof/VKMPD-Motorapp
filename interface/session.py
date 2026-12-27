@@ -10,14 +10,19 @@ import time
 from PySide6.QtCore import QObject, QTimer, Signal
 
 import driver_tasks
-from app_logic import SYMMETRIC, UNLIMITED, ChartHistory, parse_register, poll_interval, unit_factor
+from app_logic import (LIMIT_SWITCH_MODES, LIMIT_SWITCHES_OFF, SEPARATE, SYMMETRIC, UNIT_SYMBOLS, UNLIMITED,
+                       ChartHistory, high_current_question, motion_maximums, parse_register, poll_interval,
+                       setting_raw, speed_symbol, unit_factor)
+from driver_settings import BY_ADDRESS
 from driver_worker import DriverWorker
 from interface.fields import Fields
-from interface.text import field_text
+from interface.text import field_text, read_number
 from motor_controller import Interrupted, MotorController
 from motor_learning import MotorLearning
 
 HISTORY = 3000  # samples for the graph: 5 minutes at the fastest refresh
+PARTLY_APPLIED = ("Dit is onderbroken door een stopcommando. Mogelijk is maar een deel toegepast. "
+                  "Controleer de waarden en pas ze zo nodig opnieuw toe.")
 LEARNING_BUSY = "De motor wordt ingeleerd. Wacht tot dat klaar is of stop de motor."
 
 
@@ -46,6 +51,7 @@ class Session(QObject):
         self.live = True
         self.always_live = False    # Operator mode needs live values to follow a movement
         self.interval = 100
+        self.alarm_off = True
 
         self._message_timer = QTimer(self, singleShot=True, interval=8000)
         self._message_timer.timeout.connect(self._clear_message)
@@ -171,6 +177,8 @@ class Session(QObject):
         self.link, self.silent = "off", False
         self._forget_movement()
         self.description = ""
+        for key in [key for key in self.fields.used if not isinstance(key, str) or key == "deceleration"]:
+            self.fields.load(key, "")
         self.say(message)
 
     def _forget_movement(self):
@@ -191,7 +199,11 @@ class Session(QObject):
         if unit == self.unit:
             self.telemetry = session.telemetry
             self.desired = session.telemetry.position
+        self.alarm_off = True
         self.say("; ".join(notes), keep=len(notes) > 1)
+        if session.fields:
+            self._show_fields(session.fields, unit)
+        self.reload_settings()
         self.schedule_poll()
 
     def disconnect_driver(self):
@@ -207,6 +219,14 @@ class Session(QObject):
             self._poll_timer.start(poll_interval(str(self.interval)))
         else:
             self._poll_timer.stop()
+
+    def set_live(self, value):
+        self.live = value
+        self.schedule_poll()
+
+    def set_interval(self, milliseconds):
+        self.interval = milliseconds
+        self.schedule_poll()
 
     def set_always_live(self, value):
         self.always_live = value
@@ -302,6 +322,187 @@ class Session(QObject):
         if self.telemetry:
             self.telemetry = self.telemetry._replace(position=0.0)
         self.say("Nulpunt ingesteld op de huidige positie")
+
+    # -- settings --------------------------------------------------------------------------------
+    def set_unit(self, unit):
+        if unit == self.unit:
+            return
+        factor, self.unit = unit_factor(self.unit, unit), unit
+        self.fields.scale(factor)
+        self.history.scale(factor)
+        if self.desired is not None:
+            self.desired *= factor
+        if self.telemetry:
+            data = self.telemetry
+            self.telemetry = data._replace(position=data.position * factor, speed=data.speed * factor)
+        self.changed.emit()
+
+    def _show_fields(self, values, unit, overwrite=lambda key: True):
+        """Show the settings of the driver; overwrite(key) tells if an open edit may go."""
+        texts = {address: f"{read_number(text, ''):.{2 if BY_ADDRESS[address].unit == 'A' else 1}f}".replace(".", ",")
+                 for address, text in values.settings.items()}
+        texts[0x0080] = values.limit_switches
+        texts["deceleration"] = field_text(read_number(values.deceleration, "") * unit_factor(unit, self.unit))
+        for key, text in texts.items():
+            self.fields.load(key, text, overwrite(key))
+
+    def reload_settings(self, overwrite=(), message=""):
+        """Read all settings again; edits stay, except for the keys in overwrite."""
+        unit = self.unit
+
+        def done(result):
+            values, pids = result
+            self._show_fields(values, unit, overwrite.__contains__)
+            for mode, gains in pids.items():
+                for index, gain in enumerate(gains):
+                    self.fields.load((mode, index), field_text(gain), (mode, index) in overwrite)
+            if message:
+                self.say(message)
+
+        def failed(exc):
+            if not isinstance(exc, Interrupted):
+                self.say(f"Instellingen niet uitleesbaar: {exc}")
+        self.run(lambda: driver_tasks.read_everything(self.controller, unit), done, failed=failed)
+
+    def read_settings(self, keys):
+        """Drop the edits on a page and show what is in use now."""
+        if self.link != "on":
+            self.notice.emit("Lees uit driver", "Verbind eerst met de driver.")
+            return
+        for key in keys:
+            self.fields.edit(key, self.fields.used.get(key, ""))
+        self.reload_settings(set(keys), "Instellingen uit de driver gelezen")
+
+    def apply_settings(self, keys):
+        """Check the changed values of a page, ask what must be asked, and apply them."""
+        title, fields = "Toepassen", self.fields
+        changed = [key for key in keys if fields.is_changed(key)]
+        if not changed and "speed" in keys:
+            changed = ["speed", "acceleration"]  # Sends the limits again, so they can be stored.
+        if not changed:
+            self.say("Er is niets gewijzigd")
+            return
+        try:
+            local, settings, deceleration, limits, pids = self._collect(changed)
+        except ValueError as exc:
+            self.notice.emit(title, str(exc))
+            return
+        question = high_current_question(settings)
+        if not question and settings.get(0x0080) == LIMIT_SWITCHES_OFF:
+            question = "De eindschakelaars stoppen de motor dan niet meer. Toch uitschakelen?"
+
+        def apply():
+            self._apply(title, changed, local, settings, deceleration, limits, pids)
+        if question:
+            self.question.emit(title, question, "Toch instellen", apply)
+        else:
+            apply()
+
+    def _collect(self, changed):
+        """Turn the changed texts into numbers; raises ValueError with the text to show."""
+        fields = self.fields
+
+        def positive(key, name):
+            value = read_number(fields.text[key], name)
+            if value <= 0:
+                raise ValueError(f"{name} moet groter dan nul zijn.")
+            return value
+        local, limits, deceleration = {}, None, None
+        if "speed" in changed or "acceleration" in changed:
+            limits = tuple(min(positive(key, name), maximum) for (key, name), maximum in zip(
+                (("speed", "Snelheid"), ("acceleration", "Versnelling")), motion_maximums(self.unit)))
+            local.update(zip(("speed", "acceleration"), map(field_text, limits)))
+        if "deceleration" in changed:
+            deceleration = positive("deceleration", "Vertraging")
+        if {"limit_mode", "limit", "limit_plus", "limit_minus"}.intersection(changed):
+            local["limit_mode"] = mode = fields.text["limit_mode"]
+            for key, name in {SYMMETRIC: (("limit", "Grens vanaf nul"),),
+                              SEPARATE: (("limit_plus", "Grens +"), ("limit_minus", "Grens −"))}.get(mode, ()):
+                local[key] = field_text(positive(key, name))
+        if "pulses" in changed:
+            local["pulses"] = field_text(positive("pulses", "Pulsen per omwenteling"))
+        settings = {key: setting_raw(key, fields.text[key]) for key in changed
+                    if isinstance(key, int) and key != 0x0080}
+        if 0x0080 in changed:
+            settings[0x0080] = LIMIT_SWITCH_MODES.index(fields.text[0x0080])
+        pids = {}
+        for mode in dict.fromkeys(key[0] for key in changed if isinstance(key, tuple)):
+            gains = [read_number(fields.text.get((mode, index), ""), f"{name} van {mode.lower()}")
+                     for index, name in enumerate("PID")]
+            self.controller.check_pid(mode, *gains)
+            pids[mode] = gains
+        return local, settings, deceleration, limits, pids
+
+    def _apply(self, title, changed, local, settings, deceleration, limits, pids):
+        unit = self.unit
+        # The app itself uses the limits and pulses, and the speed goes along with every move.
+        if self.link != "on" and not (settings or deceleration or pids):
+            self._use(local, unit)
+            self.say("Toegepast")
+            return
+
+        def done(applied):
+            self._show_fields(applied.fields, unit, lambda key: key in changed)
+            if applied.failed:
+                self.notice.emit(title, "De driver heeft dit niet overgenomen: "
+                                 + ", ".join(setting.name for setting in applied.failed)
+                                 + ". Andere wijzigingen op deze pagina zijn nog niet toegepast.")
+                return
+            self._use(local, unit)
+            for mode, gains in pids.items():
+                for index, gain in enumerate(gains):
+                    self.fields.load((mode, index), field_text(gain))
+            self.say("Toegepast, tot de driver uitgaat"
+                     + (". De driver heeft de vertraging begrensd" if applied.limited else ""))
+
+        def failed(exc):
+            self.notice.emit(title, PARTLY_APPLIED if isinstance(exc, Interrupted) else str(exc))
+            if self.link == "on":
+                self.reload_settings()  # A part may have been applied; the edits stay.
+        self.run(self.with_pulses(lambda: driver_tasks.apply_changes(
+            self.controller, settings, deceleration, limits, pids, unit)), done, failed=failed)
+
+    def _use(self, local, unit):
+        """Start using the values that the app itself keeps."""
+        factor = unit_factor(unit, self.unit)
+        for key, text in local.items():
+            if key not in ("limit_mode", "pulses") and factor != 1:
+                text = field_text(read_number(text, "") * factor)
+            self.fields.load(key, text)
+        self.changed.emit()
+
+    def set_alarm(self, off):
+        def done(_result):
+            self.alarm_off = off
+            self.say("Alarm bij driverfout " + ("onderdrukt" if off else "actief"))
+
+        def failed(exc):
+            self.changed.emit()  # puts the check mark back
+            if not isinstance(exc, Interrupted):
+                self.notice.emit("Alarm bij driverfout", str(exc))
+        self.run(lambda: self.controller.write_register(0x0099, int(off)), done, failed=failed)
+
+    def save_all(self):
+        title, unit = "Alles opslaan in driver", self.unit
+
+        def ask(values):
+            alarm, (speed, acceleration) = values
+            text = ("Alle instellingen die nu in de driver gelden blijvend opslaan? Ze gelden dan ook na een "
+                    "herstart.\n\n"
+                    f"Maximale snelheid: {field_text(speed)} {speed_symbol(unit)}\n"
+                    f"Maximale versnelling: {field_text(acceleration)} {UNIT_SYMBOLS[unit]}/s²\n"
+                    f"Alarm bij driverfout: {'onderdrukt' if alarm else 'actief'}\n\n"
+                    "Andere maximums opslaan? Annuleer, en klik eerst bij Instellingen op Toepassen.")
+            if any(self.fields.is_changed(key) for key in self.fields.text):
+                text += "\n\nLet op: wijzigingen die je nog niet hebt toegepast, worden niet opgeslagen."
+            self.question.emit(title, text, "Opslaan", save)
+
+        def save():
+            self.run(self.controller.save_all,
+                     lambda _result: self.say("Alle instellingen zijn blijvend in de driver opgeslagen"), title,
+                     interrupted="Het opslaan is onderbroken door een stopcommando. Sla de instellingen opnieuw op.")
+        # Reading the alarm first gives the clearest message when no driver is connected.
+        self.run(lambda: (self.controller.read_register(0x0099), self.controller.wanted_maximums(unit)), ask, title)
 
     # -- stopping --------------------------------------------------------------------------------
     def stop(self):

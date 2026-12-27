@@ -140,6 +140,29 @@ def apply_holding(controller, wanted, deceleration, unit):
     return Applied(bool(changed), failed, limited, read_fields(controller, unit))
 
 
+def apply_changes(controller, settings, deceleration, limits, pids, unit):
+    """Apply what changed on a settings page; None or empty means unchanged.
+
+    limits is (speed, acceleration) and pids is {mode: (p, i, d)}. When the driver refuses a
+    setting, the rest is left alone.
+    """
+    _changed, failed = controller.apply_settings(settings) if settings else (set(), [])
+    limited = False
+    if not failed:
+        if deceleration is not None:
+            limited = abs(controller.apply_deceleration(deceleration, unit) - deceleration) > 0.01 * deceleration
+        if limits:
+            controller.apply_limits(*limits, unit)
+        for mode, gains in pids.items():
+            controller.write_pid(mode, *gains)
+    return Applied(True, failed, limited, read_fields(controller, unit))
+
+
+def read_everything(controller, unit):
+    """Return (Fields, {PID mode: gains}) for the settings pages."""
+    return read_fields(controller, unit), {mode: controller.read_pid(mode) for mode in controller.PID_REGISTERS}
+
+
 def create_backup(controller, name):
     """Return (back-up, settings that could not be read)."""
     values, refused = controller.read_settings()

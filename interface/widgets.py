@@ -1,7 +1,7 @@
 """Small building blocks shared by both modes."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
@@ -121,6 +121,12 @@ class Check(QCheckBox):
                            f"QCheckBox::indicator {{ width: {size}px; height: {size}px; }}")
         self.setCursor(Qt.PointingHandCursor)
         self.setMinimumHeight(32)
+
+    def sizeHint(self):
+        self.ensurePolished()
+        return QSize(self.box + 16 + self.fontMetrics().horizontalAdvance(self.text()), max(32, self.box + 8))
+
+    minimumSizeHint = sizeHint
 
     def paintEvent(self, _event):
         painter = QPainter(self)

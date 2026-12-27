@@ -7,20 +7,33 @@ from PySide6.QtWidgets import QButtonGroup, QFrame, QScrollArea, QStackedWidget,
 from interface import style
 from interface.connection_page import ConnectionPage
 from interface.motion_page import MotionPage
+from interface.settings_page import ProtectionPage, SettingsPage
 from interface.widgets import ConnectionStatus, ModeSwitch, button, column, frame, label, row
 
 HEADER_HEIGHT = 72
 
 
+class PageArea(QScrollArea):
+    """Lets a page scroll, and tells it how wide it can be."""
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self.widget(), "fit"):
+            self.widget().fit(self.viewport().width())
+
+
 def scrolling(page):
     """Let a page scroll when the window is small."""
-    area = QScrollArea()
+    area = PageArea()
     area.setWidgetResizable(True)
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     area.viewport().setAutoFillBackground(False)
     page.setObjectName("page")
     area.setWidget(page)
-    return area
+    if not hasattr(page, "footer"):
+        return area
+    whole = QWidget()  # the footer stays in view
+    whole.setLayout(column(area, page.footer, spacing=0))
+    return whole
 
 
 class AdminView(QFrame):
@@ -40,7 +53,8 @@ class AdminView(QFrame):
         header.setFixedHeight(HEADER_HEIGHT)
         header.layout().setStretch(1, 1)
 
-        self.pages = {"Bedienen": MotionPage(session), "Verbinding": ConnectionPage(session)}
+        self.pages = {"Bedienen": MotionPage(session), "Instellingen": SettingsPage(session),
+                      "Motorbeveiliging": ProtectionPage(session), "Verbinding": ConnectionPage(session)}
         self.stack = QStackedWidget()
         self.menu = QButtonGroup(self)
         items = []

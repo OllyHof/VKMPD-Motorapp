@@ -167,6 +167,7 @@ class ScopePanel(QWidget):
     def __init__(self, session):
         super().__init__()
         self.session = session
+        self.unit = session.unit
         self.scope = Scope(session)
         self.tiles = {}
         for name, text, color, *_rest in SIGNALS:
@@ -221,6 +222,11 @@ class ScopePanel(QWidget):
             self.tiles[name].scale.setText(f"{self.scope.scales[name]:.4g}{symbol} per vak".replace(".", ","))
 
     def refresh(self):
+        if self.session.unit != self.unit:
+            self.unit = self.session.unit
+            if self.freeze_button.isChecked():
+                self.freeze_button.click()
+            self._show_scales()
         data = self.session.telemetry
         values = {name: None for name in self.tiles}
         if data:

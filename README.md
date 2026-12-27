@@ -67,6 +67,11 @@ in beeld en blijven werken als er een melding of vraag openstaat.
   als een oscilloscoop: elk signaal heeft een eigen schaal, die boven de grafiek staat. Klik op zo'n
   vak om de lijn te verbergen. Met **Korter** en **Langer** kies je 2 seconden tot 5 minuten, met **Beeld
   vastzetten** kun je rustig kijken terwijl het meten doorgaat.
+- Op **Instellingen** staan snelheid, versnelling, PID, nulpunt, positielimiet, houdstroom en
+  eindschakelaars. Op **Motorbeveiliging** staan de stroomgrenzen en stoptijden. Een gewijzigd vak krijgt
+  een blauwe rand met de oude waarde eronder. Een wijziging werkt pas na **Toepassen**, ook de positielimiet
+  en de pulsen per omwenteling. **Lees uit driver** haalt je wijzigingen op die pagina weg.
+- **Alles opslaan in driver** bewaart wat nu in de driver geldt, ook na uitschakelen.
 - In Admin kies je op de pagina **Verbinding** zelf de poort, en lees of schrijf je registers.
   **Verbreken** kan alleen als de motor stilstaat, omdat je hem daarna niet meer kunt stoppen.
 

@@ -22,6 +22,12 @@ class Dialog(QFrame):
         self.body = column(label(title, 20, 600, style.WHITE, wrap=True), spacing=14, margins=(26, 22, 26, 22))
         self.setLayout(self.body)
 
+    def fit(self):
+        """Give wrapped text all the height it needs; a centred widget does not get that by itself."""
+        self.ensurePolished()
+        self.body.activate()
+        self.setMinimumHeight(self.body.totalHeightForWidth(self.width()))
+
     def yes(self):
         self.closed.emit()
         if self.accept:
@@ -92,6 +98,7 @@ class Overlay(QWidget):
         self.show()
         self.raise_()
         self.dialog.show()
+        self.dialog.fit()
         (self.dialog.first_focus or self.dialog).setFocus()
 
     def _closed(self):

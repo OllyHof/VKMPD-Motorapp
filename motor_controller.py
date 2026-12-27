@@ -365,16 +365,22 @@ class MotorController:
             values.append(value)
         return tuple(values)
 
-    def write_pid(self, mode, p, i, d):
-        """Write P, I and D float32 gains after checking the manual's ranges."""
+    @classmethod
+    def check_pid(cls, mode, p, i, d):
+        """Return the start register and the gains, or raise when one is outside the manual's range."""
         try:
-            start, ranges = self.PID_REGISTERS[mode]
+            start, ranges = cls.PID_REGISTERS[mode]
         except KeyError as exc:
             raise ValueError("Kies een regelkring.") from exc
         values = tuple(float(value) for value in (p, i, d))
         for name, value, (minimum, maximum) in zip(("P", "I", "D"), values, ranges):
             if not math.isfinite(value) or not minimum <= value <= maximum:
                 raise ValueError(f"{name} moet tussen {minimum:g} en {maximum:g} liggen.")
+        return start, values
+
+    def write_pid(self, mode, p, i, d):
+        """Write P, I and D float32 gains after checking the manual's ranges."""
+        start, values = self.check_pid(mode, p, i, d)
         for offset, value in enumerate(values):
             high, low = struct.unpack(">HH", struct.pack(">f", value))
             self.checkpoint()
