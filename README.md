@@ -72,6 +72,8 @@ in beeld en blijven werken als er een melding of vraag openstaat.
   een blauwe rand met de oude waarde eronder. Een wijziging werkt pas na **Toepassen**, ook de positielimiet
   en de pulsen per omwenteling. **Lees uit driver** haalt je wijzigingen op die pagina weg.
 - **Alles opslaan in driver** bewaart wat nu in de driver geldt, ook na uitschakelen.
+- Op **Back-ups** maak, exporteer, importeer en verwijder je back-ups. **Terugzetten…** toont eerst een
+  tabel met alle waarden die veranderen.
 - In Admin kies je op de pagina **Verbinding** zelf de poort, en lees of schrijf je registers.
   **Verbreken** kan alleen als de motor stilstaat, omdat je hem daarna niet meer kunt stoppen.
 

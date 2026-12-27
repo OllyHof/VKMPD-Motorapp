@@ -103,5 +103,8 @@ class ConnectionPage(QWidget):
             self.session.notice.emit(title, str(exc))
             return
         controller = self.session.controller
-        self.session.run(lambda: controller.write_register(register, value), lambda _result: self.result.setText(
-            f"Register 0x{register:04X} geschreven: {value} decimaal, 0x{value:04X} hex"), title)
+
+        def done(_result):
+            self.result.setText(f"Register 0x{register:04X} geschreven: {value} decimaal, 0x{value:04X} hex")
+            self.session.register_written(register, value)
+        self.session.run(lambda: controller.write_register(register, value), done, title)

@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QButtonGroup, QFrame, QScrollArea, QStackedWidget, QWidget
 
 from interface import style
+from interface.backup_page import BackupPage
 from interface.connection_page import ConnectionPage
 from interface.motion_page import MotionPage
 from interface.settings_page import ProtectionPage, SettingsPage
@@ -37,7 +38,7 @@ def scrolling(page):
 
 
 class AdminView(QFrame):
-    def __init__(self, session):
+    def __init__(self, session, backup_store, show_dialog):
         super().__init__()
         self.setObjectName("admin")
         self.session = session
@@ -54,7 +55,9 @@ class AdminView(QFrame):
         header.layout().setStretch(1, 1)
 
         self.pages = {"Bedienen": MotionPage(session), "Instellingen": SettingsPage(session),
-                      "Motorbeveiliging": ProtectionPage(session), "Verbinding": ConnectionPage(session)}
+                      "Motorbeveiliging": ProtectionPage(session),
+                      "Back-ups": BackupPage(session, backup_store, show_dialog),
+                      "Verbinding": ConnectionPage(session)}
         self.stack = QStackedWidget()
         self.menu = QButtonGroup(self)
         items = []

@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 
+from driver_settings import REGISTRY_PATH, BackupStore  # noqa: E402
 from motor_controller import MotorController  # noqa: E402
 from simulated_driver import SimulatedDriver, connected_to  # noqa: E402
 
@@ -21,7 +22,8 @@ with connected_to(driver):
         from interface import window
 
         window.TITLE += " (SIMULATIE)"
-        window.main()
+        # Kept apart, so simulated back-ups never mix with those of a real driver.
+        window.main(backup_store=BackupStore(REGISTRY_PATH + " (simulatie)"))
     else:
         import tkinter as tk
 

@@ -6,6 +6,7 @@ import sys
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QMessageBox, QStackedWidget, QWidget
 
+from driver_settings import BackupStore
 from interface import style
 from interface.admin_view import HEADER_HEIGHT, AdminView
 from interface.operator_view import SIDE_WIDTH, OperatorView
@@ -17,17 +18,17 @@ TITLE = "VKMPD | Motorbediening"
 
 
 class MainWindow(QWidget):
-    def __init__(self):
+    def __init__(self, backup_store=None):
         super().__init__()
         self.setWindowTitle(TITLE)
         self.session = Session()
         self.operator = OperatorView(self.session)
-        self.admin = AdminView(self.session)
+        self.overlay = Overlay(self)
+        self.admin = AdminView(self.session, backup_store or BackupStore(), self.overlay.show_dialog)
         self.views = QStackedWidget()
         self.views.addWidget(self.operator)
         self.views.addWidget(self.admin)
         self.setLayout(column(self.views, spacing=0))
-        self.overlay = Overlay(self)
         self.overlay.active.connect(self._block)
         self.session.notice.connect(lambda title, text: self.overlay.show_dialog(Notice(title, text)))
         self.session.question.connect(lambda *question: self.overlay.show_dialog(Question(*question)))
@@ -85,8 +86,8 @@ def create_application():
     return app
 
 
-def main():
+def main(**stores):
     app = create_application()
-    window = MainWindow()
+    window = MainWindow(**stores)
     window.show()
     return app.exec()

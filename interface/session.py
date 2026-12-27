@@ -84,14 +84,12 @@ class Session(QObject):
         shows a notice when interrupted says what the user should know. The task must not touch
         the interface.
         """
-        def handle(exc):
-            if failed:
-                failed(exc)
-            elif not isinstance(exc, Interrupted):
-                self.notice.emit(title, str(exc))
-            elif interrupted:
-                self.notice.emit(title, interrupted)
-        self.worker.submit(task, done, handle)
+        self.worker.submit(task, done, failed or (lambda exc: self.show_error(title, exc, interrupted)))
+
+    def show_error(self, title, exc, interrupted=""):
+        text = interrupted if isinstance(exc, Interrupted) else str(exc)
+        if text:
+            self.notice.emit(title, text)
 
     def with_pulses(self, task):
         """Return the task with the pulses per turn applied first."""
@@ -103,10 +101,13 @@ class Session(QObject):
         return run
 
     # -- connecting ------------------------------------------------------------------------------
-    def _may_connect(self, title):
+    def learning_blocks(self, title):
         if self.controller.learning:
             self.notice.emit(title, LEARNING_BUSY)
-        return self.link != "connecting" and not self.controller.learning
+        return self.controller.learning
+
+    def _may_connect(self, title):
+        return not self.learning_blocks(title) and self.link != "connecting"
 
     def connect_driver(self, port, baudrate, parity, address):
         title = "Verbinding"
@@ -363,6 +364,19 @@ class Session(QObject):
             if not isinstance(exc, Interrupted):
                 self.say(f"Instellingen niet uitleesbaar: {exc}")
         self.run(lambda: driver_tasks.read_everything(self.controller, unit), done, failed=failed)
+
+    def settings_replaced(self, alarm):
+        """A back-up was written: show the new settings, also over open edits."""
+        self.alarm_off = bool(alarm)
+        self.changed.emit()
+        self.reload_settings({key for key in self.fields.text if not isinstance(key, str) or key == "deceleration"})
+
+    def register_written(self, register, value):
+        """A register was written by hand, which can be any setting."""
+        if register == 0x0099:
+            self.alarm_off = bool(value)
+            self.changed.emit()
+        self.reload_settings()
 
     def read_settings(self, keys):
         """Drop the edits on a page and show what is in use now."""

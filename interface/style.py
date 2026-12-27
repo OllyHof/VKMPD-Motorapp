@@ -63,6 +63,7 @@ QPushButton[kind="cream"]:hover {{ background: white; }}
 QPushButton:pressed {{ padding-top: 2px; }}
 QPushButton[kind="plain"]:disabled, QPushButton[kind="main"]:disabled {{
     background: {RAISED}; color: {MUTED}; border: 1px solid {LINE}; }}
+QPushButton[kind="quiet"]:disabled {{ color: {MUTED}; }}
 QPushButton[kind="dark"]:disabled, QPushButton[kind="amber"]:disabled {{
     background: {TEAL_DARK}; color: #7FA3A4; border: 2px solid {TEAL_DARK}; }}
 QPushButton[kind="plain"]:focus, QPushButton[kind="quiet"]:focus, QPushButton[kind="menu"]:focus {{
@@ -100,6 +101,7 @@ QComboBox QAbstractItemView {{ background: {RAISED}; color: {WHITE}; border: 1px
 #target:focus {{ border-color: {AMBER}; }}
 
 QTableWidget {{ background: {INK}; color: {WHITE}; border: 1px solid {LINE}; gridline-color: {LINE}; }}
+QTableWidget::item {{ padding: 0 8px; }}
 QHeaderView::section {{ background: {RAISED}; color: {MUTED}; border: 0; padding: 6px 8px; }}
 QPlainTextEdit {{ background: {INK}; color: {WHITE}; border: 1px solid {LINE}; }}
 """

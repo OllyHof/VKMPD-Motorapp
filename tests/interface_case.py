@@ -1,4 +1,5 @@
 """Shared set-up for tests that drive the PySide6 interface against the simulated driver."""
+import json
 import os
 import sys
 import time
@@ -7,9 +8,28 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from driver_settings import parse_backup  # noqa: E402
 from interface import window  # noqa: E402
 from motor_controller import MotorController  # noqa: E402
 from simulated_driver import SimulatedDriver, connected_to  # noqa: E402
+
+
+class MemoryBackups:
+    """BackupStore without the Windows registry, so tests never touch the user's back-ups."""
+    def __init__(self):
+        self.items = {}
+        self.count = 0
+
+    def load(self):
+        return dict(reversed(self.items.items()))
+
+    def add(self, backup):
+        self.count += 1
+        self.items[str(self.count)] = parse_backup(json.dumps(backup))
+        return str(self.count)
+
+    def delete(self, backup_id):
+        del self.items[backup_id]
 
 
 class InterfaceTest(unittest.TestCase):
@@ -24,7 +44,8 @@ class InterfaceTest(unittest.TestCase):
         hook = mock.patch.object(sys, "excepthook", lambda *error: self.errors.append(error))
         hook.start()
         self.addCleanup(hook.stop)
-        self.window = window.MainWindow()
+        self.backups = MemoryBackups()
+        self.window = window.MainWindow(backup_store=self.backups)
         self.session = self.window.session
         self.window.show()
         self.addCleanup(self.close)
