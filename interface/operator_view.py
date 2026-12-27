@@ -160,6 +160,8 @@ class OperatorView(QFrame):
     def refresh(self):
         session, data = self.session, self.session.telemetry
         position, target = self._in_degrees(data and data.position), self._in_degrees(session.desired)
+        if session.learning_busy or session.controller.zero_lost:
+            position = target = None  # the angle of the shaft is not known now
         self.dial.show_position(position, target)
         self.target_mark.setVisible(target is not None)
         self.target_label.setText("" if target is None else target_text(target))
@@ -180,8 +182,10 @@ class OperatorView(QFrame):
             return "connect", "Niet verbonden", "Sluit de driver aan en druk op Verbinden."
         if session.link == "connecting":
             return "connect", "Verbinden…", session.message
+        if session.learning_busy:
+            return "", "Motor wordt ingeleerd", "De motor draait. Met Stop of Noodrem breek je het inleren af."
         if session.controller.zero_lost:
-            return "", "Nulpunt onbekend", ("De driver heeft een tijd niet geantwoord. Vraag de beheerder "
+            return "", "Nulpunt onbekend", ("De app weet niet meer waar de as staat. Vraag de beheerder "
                                             "om het nulpunt opnieuw in te stellen.")
         if session.silent or not data:
             return "move", "Geen antwoord", "De driver reageert nu niet."

@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QButtonGroup, QFrame, QScrollArea, QStackedWidget,
 from interface import style
 from interface.backup_page import BackupPage
 from interface.connection_page import ConnectionPage
+from interface.learning_page import LearningPage
 from interface.motion_page import MotionPage
 from interface.settings_page import ProtectionPage, SettingsPage
 from interface.widgets import ConnectionStatus, ModeSwitch, button, column, frame, label, row
@@ -56,6 +57,7 @@ class AdminView(QFrame):
 
         self.pages = {"Bedienen": MotionPage(session), "Instellingen": SettingsPage(session),
                       "Motorbeveiliging": ProtectionPage(session),
+                      "Motor inleren": LearningPage(session, lambda: self.open("Motorbeveiliging")),
                       "Back-ups": BackupPage(session, backup_store, show_dialog),
                       "Verbinding": ConnectionPage(session)}
         self.stack = QStackedWidget()

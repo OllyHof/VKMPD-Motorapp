@@ -22,6 +22,7 @@ class MainWindow(QWidget):
         super().__init__()
         self.setWindowTitle(TITLE)
         self.session = Session()
+        self.close_question, self.close_confirmed = None, False
         self.operator = OperatorView(self.session)
         self.overlay = Overlay(self)
         self.admin = AdminView(self.session, backup_store or BackupStore(), self.overlay.show_dialog)
@@ -73,10 +74,27 @@ class MainWindow(QWidget):
 
     # -- closing ---------------------------------------------------------------------------------
     def closeEvent(self, event):
+        if self.session.learning_busy and not self.close_confirmed:
+            event.ignore()
+            if not self.close_question:
+                self._ask_close()
+            return
         update = self.session.close()
         if update:
             QMessageBox.warning(self, "Motor inleren", update.message)
         event.accept()
+
+    def _ask_close(self):
+        def yes():
+            self.close_confirmed = True
+            self.close()
+
+        def closed():
+            self.close_question = None
+        self.close_question = Question("Motor inleren", "De motor wordt nog ingeleerd. Stoppen en de app sluiten?",
+                                       "Stoppen en sluiten", yes)
+        self.close_question.closed.connect(closed)
+        self.overlay.show_dialog(self.close_question)
 
 
 def create_application():

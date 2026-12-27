@@ -52,12 +52,18 @@ class Session(QObject):
         self.always_live = False    # Operator mode needs live values to follow a movement
         self.interval = 100
         self.alarm_off = True
+        self.learned = None         # True, False, or None when unknown
+        self.learning_busy = False
+        self.learning_update = None  # result of the last motor learning in this connection
+        self.learning_seconds = 0
 
         self._message_timer = QTimer(self, singleShot=True, interval=8000)
         self._message_timer.timeout.connect(self._clear_message)
         self._poll_timer = QTimer(self, singleShot=True)
         self._poll_timer.timeout.connect(self._poll)
         self._poll_running = False
+        self._learning_timer = QTimer(self, singleShot=True, interval=250)
+        self._learning_timer.timeout.connect(self._poll_learning)
         self._dispatch_timer = QTimer(self, interval=15)
         self._dispatch_timer.timeout.connect(self.worker.dispatch)
         self._dispatch_timer.start()
@@ -176,6 +182,7 @@ class Session(QObject):
         """The session ended or did not start."""
         self._poll_timer.stop()
         self.link, self.silent = "off", False
+        self.learned = self.learning_update = None
         self._forget_movement()
         self.description = ""
         for key in [key for key in self.fields.used if not isinstance(key, str) or key == "deceleration"]:
@@ -189,6 +196,7 @@ class Session(QObject):
 
     def _start(self, port, baudrate, parity, address, identity, session, unit):
         self.link, self.silent = "on", False
+        self.learned, self.learning_update = session.learned, None
         self._forget_movement()
         self.description = f"{port}, slave-adres {address}"
         self.connected.emit(port, baudrate, parity, address)
@@ -518,6 +526,58 @@ class Session(QObject):
         # Reading the alarm first gives the clearest message when no driver is connected.
         self.run(lambda: (self.controller.read_register(0x0099), self.controller.wanted_maximums(unit)), ask, title)
 
+    # -- motor learning --------------------------------------------------------------------------
+    def start_learning(self, shown_current):
+        """Start motor learning, if the driver has the rated current that the user just checked."""
+        title = "Motor inleren"
+        if self.learning_busy or self.learning_blocks(title):
+            return
+
+        def task():
+            current = f"{self.controller.check_learning_allowed():.2f}".replace(".", ",")
+            return current, self.learning.start() if current == shown_current else None
+
+        def done(result):
+            current, update = result
+            if update:
+                self._show_learning(update)
+                return
+            self.learning_busy = False
+            self.fields.load(0x006A, current)
+            self.changed.emit()
+            self.notice.emit(title, f"De nominale stroom in de driver is {current} A. Controleer of dat klopt "
+                                    "en vink het opnieuw aan.")
+
+        def failed(exc):
+            self.learning_busy = False
+            self.changed.emit()
+            self.show_error(title, exc)
+        self._learning_started = time.monotonic()
+        self.learning_busy, self.learning_seconds, self.learning_update = True, 0, None
+        self.move_state, self.blocked = None, False
+        self.changed.emit()
+        self.run(task, done, failed=failed)
+
+    def _poll_learning(self):
+        if self.controller.learning:
+            self.run(self.learning.poll, self._show_learning, "Motor inleren")
+
+    def _show_learning(self, update):
+        if not update.finished:
+            if self.controller.learning:  # else the final update is already on its way
+                self.learning_seconds = int(time.monotonic() - self._learning_started)
+                self._learning_timer.start()
+                self.changed.emit()
+            return
+        self._learning_timer.stop()
+        self.learning_busy, self.learning_update = False, update
+        if update.state == "done":
+            self.learned = True
+        if not self.controller.zero_lost:
+            self._zero_is_here()
+        self.say(update.status)
+        self.notice.emit("Motor inleren", update.message)
+
     # -- stopping --------------------------------------------------------------------------------
     def stop(self):
         self._send_stop(False, "Stop verzonden", "Stop")
@@ -527,7 +587,10 @@ class Session(QObject):
 
     def _send_stop(self, emergency, message, title):
         """Stop ahead of everything else that is waiting or running."""
-        def done(_learning_update):
+        def done(learning_update):
+            if learning_update:
+                self._show_learning(learning_update)
+                return
             if self.move_state:
                 self.move_state = "stopped"
             self.say(message)
@@ -538,7 +601,7 @@ class Session(QObject):
     # -- closing ---------------------------------------------------------------------------------
     def close(self):
         """Stop the background work; return the update when this ended motor learning."""
-        for timer in (self._poll_timer, self._message_timer, self._dispatch_timer):
+        for timer in (self._poll_timer, self._learning_timer, self._message_timer, self._dispatch_timer):
             timer.stop()
 
         def last_task():
