@@ -5,15 +5,19 @@ from PySide6.QtWidgets import QWidget
 
 from app_logic import parse_register
 from interface import style
+from interface.licenses import LicensesDialog
 from interface.widgets import Check, Combo, Entry, button, card, column, label, labelled, row
 from motor_controller import MotorController
 
 
 class ConnectionPage(QWidget):
-    def __init__(self, session, settings, change_pin):
+    def __init__(self, session, settings, change_pin, show_dialog):
         super().__init__()
         self.session, self.settings, self.change_pin = session, settings, change_pin
-        self.setLayout(column(self._connection(), self._registers(), self._access(), None, spacing=14, margins=(20, 18, 20, 18)))
+        self.licenses_button = button("Licenties van Qt en andere onderdelen", "link",
+                                      lambda: show_dialog(LicensesDialog()), height=28)
+        self.setLayout(column(self._connection(), self._registers(), self._access(), row(self.licenses_button, None), None,
+                              spacing=14, margins=(20, 18, 20, 18)))
         session.connected.connect(self._connected)
         session.changed.connect(self.refresh)
         self.refresh_ports()

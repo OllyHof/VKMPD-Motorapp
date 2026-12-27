@@ -11,11 +11,14 @@
 
 ## App
 
-Python/Tkinter-app voor bediening van een AQMD3605BLS-B2 BLDC-driver via Modbus RTU/RS-485.
+Python-app met een PySide6-interface voor bediening van een AQMD3605BLS-B2 BLDC-driver via Modbus RTU/RS-485.
 
 - `motor_app.py`: pakketcontrole en start van de app.
-- `tk_app.py`: UI, grafiek en callbacks; geen rekenwerk of driverlogica.
-- `app_logic.py`, `driver_tasks.py`, `motor_learning.py`: herbruikbare logica zonder interfacecode, ook bedoeld voor de nieuwe PySide6-interface.
+- `interface/`: de PySide6-interface met Operator en Admin. `session.py` houdt de toestand bij en praat via `driver_worker.py` met de driver, `window.py` bevat het venster, de moduswissel en de meldingen, `fields.py` onderscheidt getypte waarden van waarden die gelden.
+- `app_settings.py`: pincode (gezouten hash) en startmodus in het Windows-register.
+- `licenses/`: licentieteksten. Verplicht door de LGPL van Qt; ze moeten in de `.exe` blijven.
+- `tk_app.py`: de vorige Tkinter-interface, te starten met `py motor_app.py --tk`. Zit niet in de `.exe`.
+- `app_logic.py`, `driver_tasks.py`, `motor_learning.py`: herbruikbare logica zonder interfacecode.
 - `driver_worker.py`: één thread voor alle seriële communicatie; stop en noodrem gaan voor. De interface roept regelmatig `dispatch()` aan.
 - `tests/`: gesimuleerde driver en tests (`py -m unittest discover tests`).
 - `motor_controller.py`: Modbus RTU-communicatie, drivertelemetrie, positie- en snelheidseenheden, limieten en commando's.
@@ -43,6 +46,10 @@ De app controleert ontbrekende Python-packages bij het starten en kan installati
 - Sluit andere programma's die de COM-poort gebruiken (zoals de configuratietool) af vóór verbinding.
 
 ## Huidige functies en gebruikersvoorkeuren
+
+De punten over kaarten, kolommen en de plaats van de grafiek gaan over de vorige Tkinter-interface.
+Voor de PySide6-interface geldt het goedgekeurde ontwerp: Operator met wijzerplaat, Admin met zijmenu.
+Stop en Noodrem blijven altijd zichtbaar en bruikbaar, ook bij een open melding.
 
 - Donker, afgerond, modern UI-ontwerp met witte tekst en accentkleuren.
 - UI en hardware/controllerlogica zijn gescheiden over twee Python-bestanden.

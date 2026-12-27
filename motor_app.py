@@ -5,15 +5,19 @@ import importlib.util
 import re
 import subprocess
 import sys
-import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
 
-IMPORT_NAMES = {"pyserial": "serial"}
+IMPORT_NAMES = {"pyserial": "serial", "pyside6-essentials": "PySide6"}
 
 
 def ensure_requirements():
-    """Check requirements.txt and offer to install missing packages before startup."""
+    """Check requirements.txt and offer to install missing packages before startup.
+
+    This uses tkinter, which comes with Python, because PySide6 itself can be missing.
+    """
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+
     requirements_file = Path(__file__).with_name("requirements.txt")
     if not requirements_file.is_file():
         root = tk.Tk()
@@ -52,7 +56,7 @@ def ensure_requirements():
         progress.resizable(False, False)
         ttk.Label(progress, text="Pakketten worden geïnstalleerd…", padding=18).pack()
         progress.update_idletasks()
-        result = subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(requirements_file)], capture_output=True, text=True, timeout=300)
+        result = subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(requirements_file)], capture_output=True, text=True, timeout=900)
         progress.destroy()
         if result.returncode:
             details = (result.stderr or result.stdout or "pip gaf geen foutdetails.")[-3500:]
@@ -70,12 +74,21 @@ def ensure_requirements():
     return True
 
 
-if __name__ == "__main__":
-    if not ensure_requirements():
-        raise SystemExit(1)
-    # Imported here, because it needs the packages that were just checked.
-    from tk_app import MotorApp
+def main():
+    if not getattr(sys, "frozen", False) and not ensure_requirements():
+        return 1
+    # Imported here, because these need the packages that were just checked.
+    if "--tk" in sys.argv:  # the previous interface; not part of the .exe
+        import tkinter as tk
 
-    root = tk.Tk()
-    MotorApp(root)
-    root.mainloop()
+        from tk_app import MotorApp
+        root = tk.Tk()
+        MotorApp(root)
+        root.mainloop()
+        return 0
+    from interface.window import main as start
+    return start()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

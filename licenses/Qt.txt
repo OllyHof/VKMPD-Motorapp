@@ -1,0 +1,18 @@
+Deze app gebruikt Qt en Qt for Python (PySide6 en Shiboken6).
+Copyright (C) The Qt Company Ltd. and other contributors.
+
+De app gebruikt deze bibliotheken ongewijzigd, onder de GNU Lesser General Public License versie 3
+(LGPLv3). De volledige tekst van de LGPLv3 en van de GPLv3, waar de LGPLv3 naar verwijst, staat bij deze app.
+
+De broncode van de bibliotheken staat op:
+  Qt               https://download.qt.io/official_releases/qt/
+  Qt for Python    https://download.qt.io/official_releases/QtForPython/
+
+Je mag de bibliotheken wijzigen en de app met jouw versie gebruiken. Je mag de app daarvoor ook
+onderzoeken (reverse engineering), om fouten in zulke wijzigingen te vinden. Een eigen versie van de bibliotheken gebruik je zo:
+  1. Vraag de broncode van deze app aan degene van wie je de app kreeg.
+  2. Installeer jouw versie van PySide6 in Python.
+  3. Start de app met "py motor_app.py", of maak een nieuwe .exe met build_windows.ps1.
+
+Qt bevat ook onderdelen van anderen, met eigen licenties. Die staan op:
+  https://doc.qt.io/qt-6/licenses-used-in-qt.html

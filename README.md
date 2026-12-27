@@ -11,8 +11,8 @@ USB-RS485-adapter. De app kan:
 - alle instellingen in de driver opslaan en back-ups maken en terugzetten;
 - losse Modbus-registers lezen en schrijven.
 
-Er wordt gewerkt aan een nieuwe interface met een Operator- en een Admin-modus. Zolang die niet
-af is, start de app met de bestaande interface. Zie **Nieuwe interface**.
+De interface heeft twee modi. **Operator** is voor het bedienen van de motor, **Admin** heeft ook alle
+instellingen.
 
 ## Installeren en starten
 
@@ -30,10 +30,16 @@ er een pakket, dan vraagt de app of pip het wil installeren met dezelfde Python-
 Daarvoor is een internetverbinding nodig. Als je installatie weigert, toont de app het
 commando om de pakketten later handmatig te installeren.
 
+De vorige interface (Tkinter) zit nog in de projectmap. Je start haar met `py motor_app.py --tk`.
+
 ## Projectbestanden
 
 - `motor_app.py` controleert de pakketten en start de app.
-- `tk_app.py` bevat het scherm en de bedieningselementen.
+- `interface/` bevat het scherm in PySide6. `session.py` verbindt het scherm met de driver, elke pagina
+  heeft een eigen bestand en `style.py` bevat alle kleuren.
+- `app_settings.py` bewaart de pincode en de startmodus in het Windows-register.
+- `licenses/` bevat de licenties van Qt, Python en pySerial.
+- `tk_app.py` bevat de vorige interface.
 - `app_logic.py` bevat berekeningen, invoercontrole en statusteksten.
 - `driver_tasks.py` bevat complete taken, zoals verbinden en een back-up terugzetten.
 - `motor_learning.py` bevat de stappen van het inleren.
@@ -41,19 +47,11 @@ commando om de pakketten later handmatig te installeren.
 - `motor_controller.py` bevat Modbus-communicatie, positieomrekening en de bewegingslimieten.
 - `driver_settings.py` bevat de lijst met driverinstellingen en de opslag van back-ups.
 - `requirements.txt` bevat de externe Python-pakketten.
-- `interface/` bevat de nieuwe interface in PySide6.
 - `tests/` bevat de gesimuleerde driver en de automatische tests.
 - `motor_app.spec` en `build_windows.ps1` maken de `.exe`.
 - `CODEX_HANDOFF.md` bevat achtergrond voor wie aan de code verder werkt.
 
-## Nieuwe interface
-
-De nieuwe interface gebruikt PySide6. Installeer dat pakket en start haar met de gesimuleerde driver:
-
-```powershell
-py -m pip install "PySide6-Essentials>=6.10,<7"
-py tests/run_simulated_app.py --nieuw
-```
+## Operator en Admin
 
 Bovenin wissel je tussen **Operator** en **Admin**. **Stop** en **Noodrem** staan in beide modi altijd
 in beeld en blijven werken als er een melding of vraag openstaat.
@@ -99,27 +97,22 @@ op hetzelfde Windows-account werkt, kan hem op deze manier ook verwijderen.
 
 ## Bediening
 
-Onder **Modbus-registers** staat bediening om een register te lezen of te schrijven. Vul een
+Onder **Modbus-registers** op de pagina **Verbinding** lees of schrijf je een register. Vul een
 registeradres en een 16-bit waarde in als decimaal getal of als hexwaarde met `0x`
-(bijvoorbeeld `0x0040` en `0x0000`). Met **Lees** lees je het registeradres uit; de
-waarde verschijnt als decimaal en hex. Een register schrijven kan direct beweging of
-een wijziging van driverinstellingen veroorzaken; controleer adres en waarde in de
-driverhandleiding.
+(bijvoorbeeld `0x0040` en `0x0000`). Met **Lees** lees je het register uit, met **Verstuur** schrijf je
+het. Schrijven kan de motor direct laten bewegen of driverinstellingen veranderen; controleer adres en
+waarde in de driverhandleiding.
 
-In **Nulpunt & Verversen** staat de schakelaar **Alarm onderdrukken** voor register
-`0x0099`. Bij elke verbinding schrijft de app standaard waarde `1` (alarm
-onderdrukt). Zet de schakelaar uit om waarde `0` te schrijven en het alarm bij een
-driverfout actief te laten.
+Op **Instellingen** staat **Alarm bij driverfout onderdrukken** voor register `0x0099`. Bij elke
+verbinding schrijft de app waarde `1` (alarm onderdrukt). Zet het vinkje uit om waarde `0` te schrijven
+en het alarm bij een driverfout actief te laten.
 
-In **Snelheid & Versnelling** worden waarden boven de getoonde driverlimiet bij
-verlaten van het invoerveld automatisch teruggezet naar het maximum. De app doet
-dit ook voordat een limiet of beweging wordt verstuurd.
+Een snelheid of versnelling boven het getoonde maximum zet de app bij het verlaten van het vak terug
+naar het maximum.
 
-Onder **PID-regeling** kun je de snelheidsregeling, de positieregeling of het vasthouden kiezen. Met **Lees
-uit driver** haal je de huidige P-, I- en D-gains op; **Pas PID toe** schrijft de
-ingevulde gains naar de driver. De app controleert de bereiken uit de handleiding:
-snelheids-P 0,001–1, positie-P 0,1–100 en I/D 0,001–1. PID-gains beïnvloeden de
-stabiliteit en beweging; lees de bestaande waarden eerst uit en wijzig ze stapsgewijs.
+Onder **PID-regeling** kies je de snelheidsregeling, de positieregeling of het vasthouden. De app
+controleert de bereiken uit de handleiding: snelheids-P 0,001–1, positie-P 0,1–100 en I/D 0,001–1.
+PID-waarden beïnvloeden de stabiliteit en beweging; wijzig ze stapsgewijs.
 
 De app scant de aanwezige COM-poorten, probeert per poort de baudrate en zoekt daarna
 het slave-adres. Bij een match verbindt de app automatisch. De scan leest alleen
@@ -130,7 +123,7 @@ Sluit het meegeleverde configuratieprogramma en andere seriële monitoren eerst 
 Windows laat normaal maar één programma tegelijk dezelfde COM-poort openen.
 
 Als je de COM-poort al weet, vul die dan direct in en kies baudrate, parity en
-slave-adres. Klik op **Verbinden** om de volledige scan over te slaan. **Driver
+slave-adres. Klik op **Verbinden** op de pagina **Verbinding** om de volledige scan over te slaan. **Driver
 zoeken** doorzoekt alle COM-poorten en verbindt zodra de driver is gevonden.
 
 ## Driver instellen
@@ -146,8 +139,8 @@ zoeken** doorzoekt alle COM-poorten en verbindt zodra de driver is gevonden.
 
 Een nieuwe motor moet één keer worden ingeleerd, en opnieuw na het omwisselen van motor- of
 Hall-draden. Koppel de motor los van de belasting, zorg dat de as vrij kan draaien en
-controleer de nominale stroom (register `0x006A`). Klik dan op **Motor inleren…** en bevestig
-deze drie punten. De app schrijft `0x00E1` = 1, volgt de voortgang via `0x00E2` en `0x00E3`
+controleer de nominale stroom (register `0x006A`). Vink op **Motor inleren** deze drie punten aan en
+klik op **Start inleren**. De app schrijft `0x00E1` = 1, volgt de voortgang via `0x00E2` en `0x00E3`
 en controleert daarna register `0x0075`. Andere opdrachten zijn zolang geblokkeerd.
 
 De handleiding vermeldt niet of het resultaat een herstart overleeft en of een stopcommando
@@ -164,10 +157,10 @@ of een vastgelopen pc. De app blijft daarvoor vaak genoeg berichten sturen, ook 
 verversen uit staat. Reageert het venster van de app zelf 2 seconden niet meer, dan stoppen die
 berichten, omdat de stopknop dan ook niet werkt.
 
-Daaronder stel je de vertraging in (`0x0053` nu, `0x0065` als standaard en zo nodig het
+Op **Instellingen** stel je de vertraging in (`0x0053` nu, `0x0065` als standaard en zo nodig het
 maximum `0x0064`), de houdstroom (`0x0078`) en de werking van de eindschakelaars (`0x0080`).
 De houdstroom moet volgens de handleiding lager zijn dan de helft van de nominale stroom; de
-app bewaakt dat. Test eindschakelaars eerst met de hand: op de positiekaart zie je of SQ1 en
+app bewaakt dat. Test eindschakelaars eerst met de hand: op **Bedienen** zie je of SQ1 en
 SQ2 hoog of laag zijn. De PID-waarden voor het vasthouden (`0x00BA`–`0x00BF`) staan bij
 **PID-regeling**, onder **Positie vasthouden**.
 
@@ -178,8 +171,8 @@ SQ2 hoog of laag zijn. De PID-waarden voor het vasthouden (`0x00BA`–`0x00BF`) 
 **Alles opslaan in driver** bewaart de huidige motor-, systeem-, PID- en
 beveiligingsinstellingen blijvend. Dit gebeurt alleen als je erop klikt en de motor stilstaat.
 Een beweging overschrijft de maximale snelheid en versnelling (`0x0066` en `0x0062`) tijdelijk.
-Daarom zet de app eerst de waarden terug van **Limieten toepassen**, of anders de waarden die
-bij het verbinden in de driver stonden. Je ziet ze in de vraag vooraf.
+Daarom zet de app eerst de snelheid en versnelling terug die je het laatst hebt toegepast, of anders de
+waarden die bij het verbinden in de driver stonden. Je ziet ze in de vraag vooraf.
 
 ## Back-up van driverinstellingen
 
@@ -200,7 +193,7 @@ Bij het verbinden zet de app het alarm uit, dus een back-up bevat meestal
 
 ## Stoppen
 
-**STOP MOTOR** stuurt een normale stop. **NOODREM** stuurt het noodremcommando van de driver
+**Stop** stuurt een normale stop. **Noodrem** stuurt het noodremcommando van de driver
 (register `0x0040` = 1); de maximale remstroom staat in register `0x006C`. Beide werken via
 de RS485-verbinding en vervangen dus geen echte noodstop die de voeding uitschakelt.
 
@@ -226,24 +219,20 @@ beweging nooit naar het nulpunt van de eigen pulsteller van de driver. Met **Maa
 positie nul** kies je zelf een ander nulpunt. De app schrijft geen nulpunt naar de driver.
 Antwoordt de driver een tijd niet, dan kan hij opnieuw zijn gestart en klopt het nulpunt
 niet meer. De app blokkeert bewegingen dan tot je het nulpunt opnieuw instelt. Dit wordt
-alleen gemerkt zolang live verversen aan staat.
+alleen gemerkt zolang live verversen aan staat. In Operator staat dat altijd aan.
 Gebruik externe eindschakelaars of mechanische begrenzing waar nodig.
 
 Na verbinden ververst de app de positie standaard elke 100 ms. Je kunt automatisch
 verversen uitzetten of de interval instellen tussen 100 en 5000 ms. De keus tussen
 graden, radialen en rotaties rekent doelpositie, snelheid en versnelling automatisch om.
-De inklapbare livegrafiek kan positie, gewenste positie en snelheid tonen. De snelheid
-komt uit de actuele drivertelemetrie. De geselecteerde signalen delen één y-schaal met
-0 in het midden, zodat positieve en negatieve waarden zichtbaar zijn. De actuele
-waarde van elke lijn staat rechts naast de grafiek. Rotatiesnelheid wordt aangeduid
-als rps.
+De grafiek kan positie, doel, snelheid en stroom tonen. Rotatiesnelheid wordt aangeduid als rps.
 
-De positiekaart toont ook of de laatste beweging klaar is (0x0023), of de motor door een
+De pagina **Bedienen** toont ook of de laatste beweging klaar is (0x0023), of de motor door een
 blokkering is gestopt (0x0032), de drivertemperatuur (0x0037) en de niveaus van de
 eindschakelaaringangen SQ1 en SQ2 (0x002C en 0x002D). De driver meldt een blokkering
 alleen als er een stoptijd bij blokkering is ingesteld (0x008E).
 
-De positiekaart toont ook actuele motorsnelheid, motorfasestroom en driverstatus.
+**Bedienen** toont ook actuele motorsnelheid, motorfasestroom en driverstatus.
 Snelheid komt uit register 0x0034 met de schaalvlag uit 0x0035; stroom komt uit
 register 0x0021 (0,01 A per stap); foutstatus komt uit 0x0033. Daarnaast toont de app
 busspanning (0x0038) en PWM-duty (0x0020). Er is geen afzonderlijk back-EMF-register
@@ -281,6 +270,9 @@ Zo start je de app zelf met de gesimuleerde driver; kies daar poort `SIMULATIE`:
 py tests/run_simulated_app.py
 ```
 
+De simulatie bewaart back-ups en de pincode apart van de echte app. Met `--tk` start je de vorige
+interface.
+
 De simulatie volgt de handleiding. Hoe de echte driver zich gedraagt waar de handleiding niets
 over zegt, kun je er niet mee controleren.
 
@@ -289,9 +281,22 @@ over zegt, kun je er niet mee controleren.
 Je kunt de app als één los `.exe`-bestand delen zonder dat ontvangers Python hoeven te installeren.
 
 1. Op de buildcomputer: open PowerShell in de projectmap en voer `.\build_windows.ps1` uit. De eerste build kan PyInstaller installeren en heeft dan internet nodig.
-2. Deel `dist\Modbus-DriverApp.exe`. Dit ene bestand bevat alles wat nodig is; ontvangers hoeven niets uit te pakken of te installeren. Het starten duurt iets langer, omdat de app zichzelf eerst uitpakt in een tijdelijke map.
+2. Deel `dist\Modbus-DriverApp.exe`. Dit ene bestand bevat alles wat nodig is; ontvangers hoeven niets uit te pakken of te installeren. Het bestand is ongeveer 28 MB. Het starten duurt iets langer, omdat de app zichzelf eerst uitpakt in een tijdelijke map.
 3. Sluit de USB-RS485-adapter aan en kies de juiste COM-poort. De build zelf vereist geen aangesloten driver.
 
 Ontvangers hebben geen Python-installatie nodig. Ze hebben wel Windows, een werkende USB-RS485-adapter/driver en toegang tot de juiste COM-poort nodig. De PyInstaller-build wordt per Windows-computerarchitectuur gemaakt; bouw voor Windows op Windows.
 
 Windows SmartScreen kan een waarschuwing tonen omdat de app niet digitaal is ondertekend en weinig reputatie heeft. Antivirussoftware kan nieuwe, zelfgemaakte uitvoerbare bestanden ook extra controleren of soms ten onrechte blokkeren. Deel de build alleen via een vertrouwd kanaal; ondertekening met een code-signingcertificaat kan waarschuwingen verminderen.
+
+## Licentie van Qt
+
+De interface gebruikt Qt en Qt for Python (PySide6), onder de GNU Lesser General Public License versie 3
+(LGPLv3). De app gebruikt ze ongewijzigd. De melding en alle licentieteksten staan in `licenses/`, zitten in
+de `.exe` en zijn in de app te lezen: Admin, **Verbinding**, **Licenties van Qt en andere onderdelen**.
+
+Deel je de `.exe`, houd je dan hieraan:
+
+- Laat de licenties in de app zitten.
+- Geef de broncode van deze app aan ontvangers die erom vragen. Zij moeten de app met een eigen versie van
+  Qt kunnen gebruiken. In één `.exe` kunnen ze Qt niet los vervangen, dus daarvoor starten ze de app vanuit
+  de broncode of maken ze een nieuwe build.

@@ -59,7 +59,7 @@ class AdminView(QFrame):
                       "Motorbeveiliging": ProtectionPage(session),
                       "Motor inleren": LearningPage(session, lambda: self.open("Motorbeveiliging")),
                       "Back-ups": BackupPage(session, backup_store, show_dialog),
-                      "Verbinding": ConnectionPage(session, settings, change_pin)}
+                      "Verbinding": ConnectionPage(session, settings, change_pin, show_dialog)}
         self.stack = QStackedWidget()
         self.menu = QButtonGroup(self)
         items = []

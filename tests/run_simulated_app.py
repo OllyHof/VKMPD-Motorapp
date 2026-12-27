@@ -1,6 +1,6 @@
 """Start the app with a simulated driver: py tests/run_simulated_app.py
 
-Add --nieuw for the new interface.
+Add --tk for the old interface.
 """
 import sys
 from pathlib import Path
@@ -20,7 +20,7 @@ driver.counts_per_second = 24
 driver.learning_seconds = 8
 MotorController.available_ports = staticmethod(lambda: ["SIMULATIE"])
 with connected_to(driver):
-    if "--nieuw" in sys.argv:
+    if "--tk" not in sys.argv:
         from interface import window
 
         window.TITLE += " (SIMULATIE)"
