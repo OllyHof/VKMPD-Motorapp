@@ -79,8 +79,9 @@ class SimulatedDriver:
 
     def _halt(self):
         self._target = None
-        for register in (0x0020, 0x0021, 0x0022, 0x0034):
+        for register in (0x0021, 0x0022, 0x0034):
             self.registers[register] = 0
+        self.registers[0x0020] = 1000  # as the real driver does after a movement or stop
 
     def _tick(self):
         now = time.monotonic()

@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 from driver_settings import BY_ADDRESS
 from motor_controller import ModbusError, MotorController, MoveTooSmall
@@ -121,6 +122,24 @@ class ControllerTest(unittest.TestCase):
         values, refused = self.controller.read_settings()
         self.assertEqual(refused, [BY_ADDRESS[0x0083]])
         self.assertEqual(values[0x0091 - 1], 9600)
+
+
+class StandstillTest(unittest.TestCase):
+    """0x0020-0x0025: PWM, current, commutation, done, position high and low."""
+    def moving(self, *readings):
+        controller = MotorController()
+        with mock.patch.object(controller, "_read", side_effect=[list(item) for item in readings]):
+            return controller.is_moving()
+
+    def test_braked_motor_stands_still(self):
+        self.assertFalse(self.moving((0, 0, 0, 0, 0, 3)))
+        self.assertFalse(self.moving((1000, 0, 0, 1, 0, 3), (1000, 0, 0, 1, 0, 3)))
+
+    def test_power_or_rotation_is_moving(self):
+        self.assertTrue(self.moving((60, 0, 0, 0, 0, 3)))
+        self.assertTrue(self.moving((1000, 0, 235, 0, 0, 3)))
+        self.assertTrue(self.moving((1000, 50, 0, 0, 0, 3)))
+        self.assertTrue(self.moving((1000, 0, 0, 0, 0, 3), (1000, 0, 0, 0, 0, 4)))
 
 
 if __name__ == "__main__":

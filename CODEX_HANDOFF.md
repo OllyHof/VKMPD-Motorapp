@@ -111,3 +111,12 @@ De gebruiker meldde dat de eerste druk op **Limieten toepassen** de acceleratie 
 - `__pycache__` is gegenereerde inhoud en hoort niet in de commit.
 - Syntaxiscontrole en `git diff --check` zijn gebruikt; de app is niet gestart en er is geen hardwaretest uitgevoerd.
 - Behoud de werkende acceleratie-readbacklogica: schrijf `0x0066`, `0x0062` en live-override `0x0052`, lees `0x0052` terug en schrijf niet naar `0x0053`.
+
+## Metingen aan de echte driver (27 december 2026)
+
+Motor: JK42BLS01 (volgens leveranciers 24 V, 1,8 A, 8 polen, 4000 rpm), 23,9 V, 9600 baud, even, adres 1.
+
+- Na een beweging en na een stop blijft `0x0020` op 1000 (100% PWM) staan, met 0 A en stilstaande as. `is_moving()` houdt daar rekening mee.
+- `0x0034` geeft 65535 zolang het aantal motorpolen (`0x0073`) op 0 staat.
+- De driver meldt een beweging klaar binnen de toegestane positiefout (`0x0071`). Bij de waarde 2 telde een beweging van 6 pulsen er maar 4. Een stap van 15° is maar 1 puls.
+- Schrijven naar `0x0052` en `0x0044` verandert ook `0x0063` en `0x0067`.

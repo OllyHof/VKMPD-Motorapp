@@ -644,8 +644,19 @@ class MotorController:
         self.store_groups(("Motor", "Systeem", "PID", "Beveiliging"))
 
     def is_moving(self):
-        """True while the driver outputs power or the Hall sensors see rotation."""
-        return any(self._read(0x0020, 3)[index] for index in (0, 2))
+        """True while the driver outputs power or the Hall sensors see rotation.
+
+        After a movement or a stop the real driver keeps reporting 100 % PWM without current at a
+        standstill, seen on 2026-12-27. That only counts as still when the position does not change.
+        """
+        pwm, current, commutation, _done, *position = self._read(0x0020, 6)
+        if commutation:
+            return True
+        if pwm != 1000 or current:
+            return pwm != 0
+        time.sleep(0.1)
+        pwm, current, commutation, _done, *later = self._read(0x0020, 6)
+        return bool(commutation or current or later != position)
 
     def is_learned(self):
         return self._read(0x0075, 1)[0] == 1
