@@ -124,6 +124,18 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(values[0x0091 - 1], 9600)
 
 
+class TelemetryTest(unittest.TestCase):
+    def test_reverse_as_measured_on_the_real_driver(self):
+        controller = MotorController()
+        registers = [65482, 11, 65276, 0, 0, 5] + [0] * 19
+        registers[20] = 2  # the driver's own slow speed value
+        with mock.patch.object(controller, "_read", return_value=registers):
+            data = controller.telemetry("graden")
+        self.assertAlmostEqual(data.pwm_percent, -5.4)
+        self.assertAlmostEqual(data.speed, -390)  # -26 Hz with 8 poles is -65 rpm
+        self.assertAlmostEqual(data.current_amps, 0.11)
+
+
 class StandstillTest(unittest.TestCase):
     """0x0020-0x0025: PWM, current, commutation, done, position high and low."""
     def moving(self, *readings):

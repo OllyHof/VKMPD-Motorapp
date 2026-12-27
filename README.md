@@ -233,12 +233,12 @@ eindschakelaaringangen SQ1 en SQ2 (0x002C en 0x002D). De driver meldt een blokke
 alleen als er een stoptijd bij blokkering is ingesteld (0x008E).
 
 **Bedienen** toont ook actuele motorsnelheid, motorfasestroom en driverstatus.
-Snelheid komt uit register 0x0034 met de schaalvlag uit 0x0035; stroom komt uit
+Snelheid komt uit de Hall-commutatiefrequentie (register 0x0022, met de schaalvlag uit 0x0035) en
+8 motorpolen; het snelheidsregister 0x0034 van de driver loopt daarvoor te ver achter. Stroom komt uit
 register 0x0021 (0,01 A per stap); foutstatus komt uit 0x0033. Daarnaast toont de app
-busspanning (0x0038) en PWM-duty (0x0020). Er is geen afzonderlijk back-EMF-register
-beschreven in de driverhandleiding. Voor de snelheidsuitlezing moeten
-driverregisters 0x0073 en 0x0074 overeenkomen met 8 motorpolen en overbrengingsratio
-1,0. De app leest deze instellingen en toont een melding als ze afwijken; de app
+busspanning (0x0038) en PWM-duty (0x0020, negatief bij achteruit). Er is geen afzonderlijk
+back-EMF-register beschreven in de driverhandleiding. De app verwacht 8 motorpolen (0x0073) en
+overbrengingsratio 1,0 (0x0074) en toont een melding als de driver iets anders heeft; de app
 verandert ze niet automatisch.
 De softwarematige positielimiet kan symmetrisch (±), apart voor de positieve en
 negatieve richting, of op **Geen limiet** worden gezet. Bij de twee limietmodi geldt

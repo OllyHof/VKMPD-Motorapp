@@ -405,17 +405,11 @@ class MotorController:
         commutation_raw = registers[2]
         if commutation_raw & 0x8000:
             commutation_raw -= 1 << 16
-        speed_flag = registers[21]
-        speed_rpm = registers[20] * (10 if speed_flag == 1 else 1)
-        if registers[20] == 0xFFFF:
-            # 0xFFFF was observed as a fixed, nonphysical reading; fall back to Hall commutation speed.
-            commutation_hz = commutation_raw if speed_flag == 1 else commutation_raw * 0.1
-            speed_rpm = commutation_hz / MOTOR_POLES * 20
-        rpm = speed_rpm
-        if commutation_raw < 0:
-            rpm = -abs(rpm)
-        speed = rpm * 2 * math.pi / 60 / self.radians_per_unit(unit)
-        pwm_percent = registers[0] * 0.1
+        commutation_hz = commutation_raw * (1 if registers[21] == 1 else 0.1)
+        # The Hall frequency gives the speed at once. The driver's own speed register 0x0034 lags far
+        # behind (5 rpm while turning at 70), and stays 65535 when no motor poles are set.
+        speed = commutation_hz / MOTOR_POLES * 20 * 2 * math.pi / 60 / self.radians_per_unit(unit)
+        pwm_percent = (registers[0] - (1 << 16) if registers[0] & 0x8000 else registers[0]) * 0.1
         current_amps = registers[1] * 0.01
         fault_code = registers[19]
         bus_voltage = registers[24] * 0.1
@@ -424,7 +418,6 @@ class MotorController:
             position_raw -= 1 << 32
         position = self.value_from_counts(
             position_raw - self.raw_zero, float(self.pulses_per_revolution), unit)
-        commutation_hz = commutation_raw * (1 if speed_flag == 1 else 0.1)
         temperature = registers[23] - (1 << 16) if registers[23] & 0x8000 else registers[23]
         return Telemetry(
             position, speed, current_amps, fault_code, pwm_percent, bus_voltage, commutation_hz,
@@ -652,7 +645,7 @@ class MotorController:
         pwm, current, commutation, _done, *position = self._read(0x0020, 6)
         if commutation:
             return True
-        if pwm != 1000 or current:
+        if pwm not in (1000, 0x10000 - 1000) or current:
             return pwm != 0
         time.sleep(0.1)
         pwm, current, commutation, _done, *later = self._read(0x0020, 6)

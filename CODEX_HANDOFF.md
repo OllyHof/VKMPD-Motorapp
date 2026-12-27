@@ -75,16 +75,16 @@ Stop en Noodrem blijven altijd zichtbaar en bruikbaar, ook bij een open melding.
 
 De app leest in één blok registers `0x0020` t/m `0x0038`:
 
-- `0x0020`: PWM-duty, schaal 0,1%.
+- `0x0020`: PWM-duty, schaal 0,1%, signed (negatief bij achteruit).
 - `0x0021`: motorfasestroom, schaal 0,01 A.
 - `0x0022`: Hall-commutatiefrequentie, signed; schaal gebruikt de vlag uit `0x0035`.
 - `0x0023`: positiecommando klaar-status.
 - `0x0024–0x0025`: positie.
 - `0x0033`: foutstatus; code 4 = doelsnelheid niet gehaald.
-- `0x0034`: motorsnelheid in RPM; `0x0035` bepaalt of de waarde met 10 vermenigvuldigd moet worden.
+- `0x0034`: motorsnelheid in RPM; `0x0035` bepaalt of de waarde met 10 vermenigvuldigd moet worden. De app gebruikt dit register niet meer: het loopt ver achter. Snelheid komt uit `0x0022`.
 - `0x0038`: busspanning, schaal 0,1 V.
 
-Een vaste uitlezing van 1092,25 rps bij stilstand kwam overeen met `65535 RPM / 60`. De code behandelt `0x0034 == 0xFFFF` als niet-fysieke/sentinelwaarde en leidt snelheid dan af uit `0x0022` en het ingestelde pooltal. Dit was een empirische workaround; als de gebruiker dit opnieuw ziet, vergelijk dan zowel de Hall-frequentie als ruwe registerwaarden.
+Een vaste uitlezing van 1092,25 rps bij stilstand kwam overeen met `65535 RPM / 60`. Dat gebeurt als het aantal motorpolen (`0x0073`) op 0 staat.
 
 De handleiding documenteert geen Modbus-register voor directe back-EMF-uitlezing. De app toont wel PWM en busspanning; de handleiding beschrijft fase-uitgangsspanning bij benadering als busspanning × duty cycle. Dat is geen directe back-EMF-meting. De stroommeting is motorfasestroom, niet de DC-voedingsstroom.
 
@@ -120,3 +120,4 @@ Motor: JK42BLS01 (volgens leveranciers 24 V, 1,8 A, 8 polen, 4000 rpm), 23,9 V, 
 - `0x0034` geeft 65535 zolang het aantal motorpolen (`0x0073`) op 0 staat.
 - De driver meldt een beweging klaar binnen de toegestane positiefout (`0x0071`). Bij de waarde 2 telde een beweging van 6 pulsen er maar 4. Een stap van 15° is maar 1 puls.
 - Schrijven naar `0x0052` en `0x0044` verandert ook `0x0063` en `0x0067`.
+- Met positiefout 0, 60 rpm en houdstroom 0 kwam een beweging van 6 pulsen vooruit uit op 5, en terug precies op het beginpunt. Het laatste stukje duurde ongeveer 3 seconden.
