@@ -124,7 +124,8 @@ Windows laat normaal maar één programma tegelijk dezelfde COM-poort openen.
 
 Als je de COM-poort al weet, vul die dan direct in en kies baudrate, parity en
 slave-adres. Klik op **Verbinden** op de pagina **Verbinding** om de volledige scan over te slaan. **Driver
-zoeken** doorzoekt alle COM-poorten en verbindt zodra de driver is gevonden.
+zoeken** doorzoekt alle COM-poorten en verbindt zodra de driver is gevonden. Met **Annuleren** stop je
+het zoeken. Tijdens een verbinding is **Driver zoeken** verborgen, omdat zoeken de verbinding verbreekt.
 
 ## Driver instellen
 

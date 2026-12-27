@@ -33,6 +33,44 @@ class ConnectionTest(InterfaceTest):
         self.assertEqual(self.session.link, "on")
         self.assertFalse(self.window.operator.connect_button.isVisible())
 
+    def test_search_can_be_cancelled(self):
+        page, operator = self.window.admin.pages["Verbinding"], self.window.operator
+        self.driver.reply_delay = 0.001
+        for mode, start, cancel in (("operator", operator.connect_button, operator.cancel_button),
+                                    ("admin", page.scan_button, page.cancel_button)):
+            self.window.show_mode(mode)
+            self.driver.online = False
+            self.assertTrue(cancel.isHidden())
+            start.click()
+            self.spin(0.3)
+            self.assertFalse(cancel.isHidden())
+            clicked = time.monotonic()
+            cancel.click()
+            self.assertFalse(cancel.isEnabled())
+            self.wait_for(lambda: self.session.link == "off", seconds=1)
+            self.assertLess(time.monotonic() - clicked, 1)
+            self.assertEqual((self.session.message, self.session.search), ("Zoeken geannuleerd", ""))
+            self.assertIsNone(self.session.controller.client)
+            self.assertIsNone(self.window.overlay.dialog)
+        self.driver.online = True
+        self.do(page.scan_button.click)
+        self.assertEqual(self.session.link, "on")
+        self.assertTrue(page.scan_button.isHidden())  # searching again would end this connection
+
+    def test_cancelled_just_after_the_driver_was_found(self):
+        self.session.scan()
+        self.wait_for_worker()
+        self.session.cancel_scan()
+        self.wait_for(lambda: self.session.link == "off")
+        self.assertIsNone(self.session.controller.client)
+
+    def wait_for_worker(self):
+        """Wait without showing the result to the interface yet."""
+        end = time.monotonic() + 5
+        while self.session.worker._running or self.session.worker._normal:
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.01)
+
     def test_failed_connection(self):
         self.driver.online = False
         self.do(self.window.admin.pages["Verbinding"].connect_button.click)

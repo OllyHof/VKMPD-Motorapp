@@ -39,6 +39,7 @@ class Session(QObject):
         self.worker = DriverWorker(self.controller, keep_alive_failed=self._poll_failed)
         self.unit = "graden"
         self.link = "off"           # off, connecting or on
+        self.search = ""            # "busy" while searching a driver, "cancelled" after a click on cancel
         self.silent = False         # the last measurement got no answer
         self.description = ""       # port and address
         self.message = ""           # last short message; fades after a while
@@ -157,9 +158,20 @@ class Session(QObject):
         unit = self.unit
 
         def report(text):
-            self.worker.post(lambda text: self.say(text, keep=True), text)
+            self.worker.post(show, text)
+
+        def show(text):
+            if self.search == "busy":
+                self.say(text, keep=True)
 
         def done(result):
+            cancelled, self.search = self.search == "cancelled", ""
+            if cancelled:
+                if result:  # found just before the click
+                    self.run(self.controller.close, lambda _result: self._drop("Zoeken geannuleerd"), title)
+                else:
+                    self._drop("Zoeken geannuleerd")
+                return
             if not result:
                 self._drop("")
                 self.notice.emit(title, "Geen driver gevonden. Controleer de voeding, DIP-schakelaar 8 en "
@@ -169,12 +181,21 @@ class Session(QObject):
             self._start(port, baud, parity, address, identity, session, unit)
 
         def failed(exc):
-            self._drop("Zoeken gestopt")
+            cancelled, self.search = self.search == "cancelled", ""
+            self._drop("Zoeken geannuleerd" if cancelled else "Zoeken gestopt")
             if not isinstance(exc, Interrupted):
                 self.notice.emit(title, str(exc))
+        self.search = "busy"
         self._connecting(f"{len(ports)} COM-poort(en) gevonden, driver zoeken…")
         self.run(self.with_pulses(lambda: driver_tasks.scan(self.controller, ports, report, unit)),
                  done, failed=failed)
+
+    def cancel_scan(self):
+        """Interrupt the search before its next message; the scan's own callback finishes it."""
+        if self.search == "busy":
+            self.search = "cancelled"
+            self.say("Zoeken annuleren…", keep=True)
+            self.worker.submit_urgent(lambda: None)
 
     def _connecting(self, message):
         self._poll_timer.stop()

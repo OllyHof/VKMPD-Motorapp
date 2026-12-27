@@ -37,9 +37,10 @@ class ConnectionPage(QWidget):
             fields.setStretch(index, 1)
         self.connect_button = button("Verbinden", "main", self.connect_driver)
         self.scan_button = button("Driver zoeken", clicked=self.session.scan)
+        self.cancel_button = button("Annuleren", clicked=self.session.cancel_scan)
         self.disconnect_button = button("Verbreken", clicked=self.session.disconnect_driver)
         return card(label("Verbinding", 17, 600), fields,
-                    row(self.connect_button, self.scan_button, self.disconnect_button, None), spacing=14)
+                    row(self.connect_button, self.scan_button, self.cancel_button, self.disconnect_button, None), spacing=14)
 
     def refresh_ports(self):
         """List the COM ports without probing them; a typed port name stays."""
@@ -69,7 +70,11 @@ class ConnectionPage(QWidget):
 
     def refresh(self):
         link = self.session.link
-        self.connect_button.setVisible(link != "on")
+        # Searching ends the connection, so a click by accident must not be possible while connected.
+        for widget in (self.connect_button, self.scan_button):
+            widget.setVisible(link != "on")
+        self.cancel_button.setVisible(bool(self.session.search))
+        self.cancel_button.setEnabled(self.session.search == "busy")
         self.disconnect_button.setVisible(link == "on")
         for widget in (self.connect_button, self.scan_button):
             widget.setEnabled(link != "connecting")

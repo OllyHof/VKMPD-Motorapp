@@ -103,7 +103,8 @@ class OperatorView(QFrame):
 
     def _connect_panel(self):
         self.connect_button = button("Verbinden", "amber", self.session.scan, height=72)
-        return self._panel(self.connect_button)
+        self.cancel_button = button("Annuleren", "dark", self.session.cancel_scan, height=72)
+        return self._panel(self.connect_button, self.cancel_button)
 
     def _move_panel(self):
         steps = []
@@ -172,6 +173,8 @@ class OperatorView(QFrame):
         for name, widget in self.panels.items():
             widget.setVisible(name == panel)
         self.connect_button.setEnabled(session.link == "off")
+        self.cancel_button.setVisible(bool(session.search))
+        self.cancel_button.setEnabled(session.search == "busy")
         self.headline.setText(title)
         self.subline.setText(detail)
         self._side(data)
