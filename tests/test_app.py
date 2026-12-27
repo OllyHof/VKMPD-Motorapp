@@ -68,8 +68,9 @@ class AppTest(unittest.TestCase):
             time.sleep(0.002)
 
     def do(self, action):
+        """Do something in the interface and wait until the driver work it caused is done."""
         action()
-        self.root.update()
+        self.wait_for(lambda: self.app.worker.idle)
 
     def connect(self):
         self.do(self.app.connect)
@@ -109,6 +110,58 @@ class AppTest(unittest.TestCase):
         self.do(self.app.stop)
         self.assertEqual(self.driver.writes[-1], (0x0040, 0))
 
+    def test_window_stays_responsive_and_stop_goes_first(self):
+        self.connect()
+        self.driver.online = False
+        self.driver.reply_delay = 0.01  # a silent driver now costs 0.5 s per message
+        self.app.target.set("45")
+        self.app.move_to()
+        self.spin(0.1)
+        longest = 0
+        end = time.monotonic() + 1
+        while time.monotonic() < end:
+            before = time.monotonic()
+            self.root.update()
+            longest = max(longest, time.monotonic() - before)
+        self.assertLess(longest, 0.2)
+        self.app.move_to()
+        self.app.stop()
+        self.driver.online = True
+        self.driver.writes.clear()
+        self.wait_for(lambda: self.driver.writes)
+        self.wait_for(lambda: self.app.worker.idle)
+        self.assertEqual(self.driver.writes, [(0x0040, 0)])
+        self.assertEqual(self.driver.moves, [])
+        self.boxes.clear()
+
+    def test_stop_during_restore_is_reported(self):
+        self.connect()
+        self.do(self.app.make_backup)
+        for address in range(0x0062, 0x0068):
+            self.driver.registers[address] = 7
+        self.app._confirm_restore = lambda changes, skipped: True
+        self.driver.reply_delay = 0.02
+        self.driver.writes.clear()
+        self.app.restore_backup()
+        self.wait_for(lambda: self.driver.writes)
+        self.do(self.app.stop)
+        self.assertIn("deel toegepast", self.boxes[0][1])
+        self.assertEqual((self.driver.writes[-1], self.driver.stored), ((0x0040, 0), []))
+
+    def test_scan(self):
+        self.do(self.app.scan_ports)
+        self.assertIn("Verbonden", self.app.status.get())
+        self.assertFalse(self.app.scanning)
+
+    def test_live_updates_continue_after_errors(self):
+        self.connect()
+        self.driver.online = False
+        self.wait_for(lambda: self.app.controller.zero_lost)
+        self.driver.online = True
+        self.wait_for(lambda: "hersteld" in self.app.status.get())
+        self.do(self.app.move_to)
+        self.assertIn("nulpunt", self.last_box())
+
     def test_small_and_rounded_moves(self):
         self.connect()
         self.app.target.set("5")
@@ -121,8 +174,7 @@ class AppTest(unittest.TestCase):
 
     def test_unit_change_converts_fields(self):
         self.connect()
-        self.app.units.set("rotaties")
-        self.root.update()
+        self.do(lambda: self.app.units.set("rotaties"))
         self.assertEqual((self.app.speed.get(), self.app.travel_limit.get()), ("50", "1"))
         self.assertAlmostEqual(float(self.app.deceleration.get()), 7500 / 360, places=3)
 

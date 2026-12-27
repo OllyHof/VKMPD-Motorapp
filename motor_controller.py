@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import math
 import struct
+import time
+from contextlib import contextmanager
 from typing import NamedTuple
 
 import serial
@@ -20,6 +22,13 @@ class ModbusError(RuntimeError):
     def __init__(self, message, answered=False):
         super().__init__(message)
         self.answered = answered
+
+
+class Interrupted(BaseException):
+    """A stop command goes first, so the current task ends before its next message.
+
+    This is not an Exception, so code that tolerates driver errors cannot swallow it.
+    """
 
 
 class MoveTooSmall(ValueError):
@@ -142,12 +151,28 @@ class MotorController:
         self.raw_zero = 0
         self.zero_lost = False
         self.failed_requests = 0
+        self.last_request = 0.0      # time.monotonic() of the last message
+        self.interrupt_check = None  # raises Interrupted when a stop command is waiting
+        self._protected = 0
         self.learning = False
         # Wanted maximum acceleration and speed. A move overwrites these registers with its own
         # values, so storing the driver's current contents would save the last move instead.
         self.wanted_limits = {}
         self.comm_timeout = 0.0  # seconds without messages before the driver stops; 0 = off
         self.comm_timeout_stale = False
+
+    @contextmanager
+    def uninterrupted(self):
+        """Keep messages together that must not be split by a stop command."""
+        self._protected += 1
+        try:
+            yield
+        finally:
+            self._protected -= 1
+
+    def checkpoint(self):
+        if self.interrupt_check and not self._protected:
+            self.interrupt_check()
 
     @classmethod
     def radians_per_unit(cls, unit):
@@ -195,6 +220,7 @@ class MotorController:
                         if report_progress and address in (1, 33, 65, 97):
                             report_progress(f"Stap 3/3 · {port} · {baud} baud · slave-ID {address}–{min(address + 31, 128)}")
                         try:
+                            self.checkpoint()
                             result = client.read_holding_registers(0x0002, 8, device_id=address)
                             if result.isError():
                                 continue
@@ -211,10 +237,7 @@ class MotorController:
                                 self.client.settings["write_timeout"] = 0.5
                                 self.client.connection.timeout = 0.5
                                 self.client.connection.write_timeout = 0.5
-                                identity = self._read(0x0000, 1)[0]
-                                self.set_zero()
-                                self.refresh_comm_timeout()
-                                self.read_wanted_limits()
+                                identity = self._start_connection()
                                 return port, baud, address, parity, stopbits, identity
                         except Exception:
                             if self.client is client:
@@ -238,15 +261,20 @@ class MotorController:
             raise RuntimeError("COM-poort openen is mislukt.")
         self.client, self.unit_id, self.port = client, address, port
         try:
+            return self._start_connection()
+        except Exception:
+            self.close()
+            raise
+
+    def _start_connection(self):
+        """Read what every session needs; a half-prepared connection must never be used."""
+        with self.uninterrupted():
             identity = self._read(0x0000, 1)[0]
             # The driver keeps its own pulse counter. Without this, the first move would
             # also travel the full distance to that counter's origin.
             self.set_zero()
             self.refresh_comm_timeout()
             self.read_wanted_limits()
-        except Exception:
-            self.close()
-            raise
         return identity
 
     def _check(self, response, action, register):
@@ -269,6 +297,8 @@ class MotorController:
     def _read(self, register, count):
         if not self.client:
             raise RuntimeError("Verbind eerst met de driver.")
+        self.checkpoint()
+        self.last_request = time.monotonic()
         response = self.client.read_holding_registers(register, count, device_id=self.unit_id)
         self._check(response, "leesfout", register)
         return response.registers
@@ -278,6 +308,8 @@ class MotorController:
             raise RuntimeError("Verbind eerst met de driver.")
         if self.learning and register not in (0x0040, 0x00E1):
             raise RuntimeError("De motor wordt ingeleerd. Wacht tot dat klaar is of stop de motor.")
+        self.checkpoint()
+        self.last_request = time.monotonic()
         response = self.client.write_register(register, value & 0xFFFF, device_id=self.unit_id)
         self._check(response, "schrijffout", register)
         if register == 0x0095:
@@ -345,8 +377,10 @@ class MotorController:
                 raise ValueError(f"{name} moet tussen {minimum:g} en {maximum:g} liggen.")
         for offset, value in enumerate(values):
             high, low = struct.unpack(">HH", struct.pack(">f", value))
-            self._write(start + offset * 2, high)
-            self._write(start + offset * 2 + 1, low)
+            self.checkpoint()
+            with self.uninterrupted():
+                self._write(start + offset * 2, high)
+                self._write(start + offset * 2 + 1, low)
 
     def position_counts(self):
         words = self._read(0x0024, 2)
@@ -513,8 +547,10 @@ class MotorController:
         for setting, raw in changes:
             try:
                 if setting.words == 2:
-                    self._write(setting.address, raw >> 16)
-                    self._write(setting.address + 1, raw)
+                    self.checkpoint()
+                    with self.uninterrupted():
+                        self._write(setting.address, raw >> 16)
+                        self._write(setting.address + 1, raw)
                 else:
                     self._write(setting.address, raw)
             except ModbusError as exc:
@@ -623,9 +659,11 @@ class MotorController:
 
     def start_learning(self):
         self.check_learning_allowed()
+        self.checkpoint()
         # Set first: a lost reply does not mean that the driver ignored the command.
         self.learning = True
-        self._write(0x00E1, 1)
+        with self.uninterrupted():
+            self._write(0x00E1, 1)
 
     def learning_state(self):
         """Return (status, step); status 1 = learning, 2 = stopping, 3 = done, 4 = failed."""

@@ -1,4 +1,5 @@
 import unittest
+from contextlib import nullcontext
 
 from motor_controller import ModbusError
 from motor_learning import MotorLearning
@@ -10,6 +11,8 @@ class FakeController:
         self.learned = True
         self.state = (1, 0)
         self.calls = []
+
+    uninterrupted = staticmethod(nullcontext)
 
     def start_learning(self):
         self.learning = True

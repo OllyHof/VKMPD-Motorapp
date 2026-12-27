@@ -61,9 +61,10 @@ class MotorLearning:
     def _finish(self, success):
         self.controller.zero_lost = True  # until the new zero point is really set
         try:
-            self.controller.end_learning()
-            learned = self.controller.is_learned()
-            self.controller.set_zero()
+            with self.controller.uninterrupted():
+                self.controller.end_learning()
+                learned = self.controller.is_learned()
+                self.controller.set_zero()
         except Exception as exc:
             return LearningUpdate("failed", "Resultaat niet gecontroleerd",
                                   f"Het resultaat van het inleren is niet gecontroleerd: {exc}")

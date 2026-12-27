@@ -4,10 +4,12 @@ Every function takes the controller first, talks to the driver and returns plain
 """
 from __future__ import annotations
 
+from functools import partial
 from typing import NamedTuple
 
 from app_logic import LIMIT_SWITCH_MODES, setting_text
 from driver_settings import BY_ADDRESS, backup_values, compare, make_backup
+from motor_controller import ModbusError
 
 FIELD_ADDRESSES = (0x006A, 0x006B, 0x006C, 0x008E, 0x0095, 0x0078)
 
@@ -71,12 +73,45 @@ def start_session(controller, unit):
 
 def connect(controller, port, address, baudrate, parity, unit):
     controller.baudrate, controller.parity, controller.stopbits = baudrate, parity, 1
-    identity = controller.connect(port, address)
-    try:
-        return identity, start_session(controller, unit)
-    except Exception:
-        controller.close()
-        raise
+    with controller.uninterrupted():
+        identity = controller.connect(port, address)
+        try:
+            return identity, start_session(controller, unit)
+        except Exception:
+            controller.close()
+            raise
+
+
+def scan(controller, ports, report_progress, unit):
+    """Search a driver on all ports; return (found, session) or None."""
+    found = controller.scan_and_connect(ports, report_progress)
+    if not found:
+        return None
+    with controller.uninterrupted():
+        try:
+            return found, start_session(controller, unit)
+        except Exception:
+            controller.close()
+            raise
+
+
+def stop(controller, learning, emergency=False):
+    """Stop the motor; return a LearningUpdate when this ended motor learning, else None."""
+    command = partial(_repeat, controller.emergency_brake if emergency else controller.stop)
+    if controller.learning:
+        return learning.abort("Het inleren is op jouw verzoek gestopt.", command)
+    command()
+    return None
+
+
+def _repeat(command, attempts=3):
+    """Send a stop again when no answer came, for example after a disturbed message."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return command()
+        except ModbusError as exc:
+            if exc.answered or attempt == attempts:
+                raise
 
 
 def apply_protection(controller, wanted, unit):

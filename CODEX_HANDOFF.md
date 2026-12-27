@@ -16,6 +16,7 @@ Python/Tkinter-app voor bediening van een AQMD3605BLS-B2 BLDC-driver via Modbus 
 - `motor_app.py`: pakketcontrole en start van de app.
 - `tk_app.py`: UI, grafiek en callbacks; geen rekenwerk of driverlogica.
 - `app_logic.py`, `driver_tasks.py`, `motor_learning.py`: herbruikbare logica zonder interfacecode, ook bedoeld voor de nieuwe PySide6-interface.
+- `driver_worker.py`: één thread voor alle seriële communicatie; stop en noodrem gaan voor. De interface roept regelmatig `dispatch()` aan.
 - `tests/`: gesimuleerde driver en tests (`py -m unittest discover tests`).
 - `motor_controller.py`: Modbus RTU-communicatie, drivertelemetrie, positie- en snelheidseenheden, limieten en commando's.
 - `driver_settings.py`: registertabel, back-upformaat en opslag in het Windows-register.

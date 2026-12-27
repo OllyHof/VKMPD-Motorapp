@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import math
-import threading
 import time
 import tkinter as tk
 from pathlib import Path
@@ -17,7 +16,8 @@ from app_logic import (LIMIT_SWITCH_MODES, LIMIT_SWITCHES_OFF, POSITION_LIMIT_MO
                        poll_interval, position_limits, setting_raw, speed_symbol, switch_limit_mode,
                        unit_factor)
 from driver_settings import BY_ADDRESS, BackupStore, parse_backup
-from motor_controller import MotorController, MoveTooSmall
+from driver_worker import DriverWorker
+from motor_controller import Interrupted, MotorController, MoveTooSmall
 from motor_learning import MotorLearning
 
 COLORS = {
@@ -27,6 +27,8 @@ COLORS = {
     "blue_dark": "#4385DD", "green": "#65E0B6", "purple": "#B99AFF",
     "orange": "#F0B572", "red": "#FF687D", "soft_blue": "#1C2C43",
 }
+PARTLY_APPLIED = ("Dit is onderbroken door een stopcommando. Mogelijk is maar een deel toegepast. "
+                  "Lees de instellingen uit de driver en probeer het opnieuw.")
 TONES = {"good": "green", "bad": "red", "warning": "orange", "busy": "blue", "muted": "muted",
          "normal": "white"}
 
@@ -185,7 +187,9 @@ class MotorApp:
         self.root.minsize(680, 480)
         self.controller = MotorController()
         self.learning = MotorLearning(self.controller)
+        self.worker = DriverWorker(self.controller, keep_alive_failed=lambda exc: self._poll_failed(exc))
         self.poll_job = None
+        self.poll_running = False
         self.last_unit = "graden"
         self.units = tk.StringVar(value="graden")
         self.position_pulses_per_rev = tk.StringVar(value="24")
@@ -255,6 +259,8 @@ class MotorApp:
         self._build()
         self.refresh_ports()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.dispatch_job = None
+        self._dispatch()
 
     def _configure_style(self):
         style = ttk.Style(self.root)
@@ -827,21 +833,26 @@ class MotorApp:
                 messagebox.showinfo(title, f"De invoer is teruggezet naar het maximum: {maximum:.6g}.")
 
     # -- talking to the driver -------------------------------------------------------------------
-    def _run(self, task, done=None, title="", failed=None):
-        """Run a driver task and pass its result to done; errors go to failed or a message box.
+    def _dispatch(self):
+        # Plan the next round first: a callback may open a message box and take long.
+        self.dispatch_job = self.root.after(15, self._dispatch)
+        self.worker.dispatch()
 
-        The task must not touch the interface: read the fields first and pass plain values.
+    def _run(self, task, done=None, title="", failed=None, interrupted=""):
+        """Run a driver task in the background and pass its result to done.
+
+        Errors go to failed, or else to a message box. A task that gives way to a stop command
+        only shows a message when interrupted says what the user should know. The task must not
+        touch the interface: read the fields first and pass plain values.
         """
-        try:
-            result = task()
-        except Exception as exc:
+        def handle(exc):
             if failed:
                 failed(exc)
-            else:
+            elif not isinstance(exc, Interrupted):
                 messagebox.showerror(title, str(exc))
-            return
-        if done:
-            done(result)
+            elif interrupted:
+                messagebox.showwarning(title, interrupted)
+        self.worker.submit(task, done, handle)
 
     def _with_pulses(self, task):
         """Return the task with the pulses per turn from the screen applied first."""
@@ -897,34 +908,42 @@ class MotorApp:
         self._schedule_position_poll()
 
     def _schedule_position_poll(self):
-        timeout = self.controller.comm_timeout
-        if (not self.controller.client or self.poll_job is not None
-                or not (self.auto_update.get() or timeout)):
+        if (not self.controller.client or self.poll_job is not None or self.poll_running
+                or not self.auto_update.get()):
             return
         interval = poll_interval(self.poll_interval.get())
         if str(interval) != self.poll_interval.get():
             self.poll_interval.set(str(interval))
-        if timeout:
-            # The driver stops the motor when it hears nothing for this long.
-            interval = max(50, min(interval, int(timeout * 1000 / 3)))
         self.poll_job = self.root.after(interval, self._poll_position)
 
     def _poll_position(self):
+        """Measure once; the next measurement is only planned when this one is finished."""
         self.poll_job = None
-        if not self.controller.learning:
-            unit = self.units.get()
-            try:
-                if self.auto_update.get():
-                    self._run(self._with_pulses(lambda: self.controller.telemetry(unit)),
-                              lambda data: self._show_chart_sample(data, unit), failed=self._poll_failed)
-                else:
-                    self._run(self.controller.keep_alive, failed=self._poll_failed)
-            except ValueError as exc:
-                self._poll_failed(exc)
-        self._schedule_position_poll()
+        if self.controller.learning:
+            self._schedule_position_poll()
+            return
+        unit = self.units.get()
+
+        def done(data):
+            self.poll_running = False
+            self._schedule_position_poll()
+            self._show_chart_sample(data, unit)
+
+        def failed(exc):
+            self.poll_running = False
+            self._schedule_position_poll()
+            self._poll_failed(exc)
+        try:
+            task = self._with_pulses(lambda: self.controller.telemetry(unit))
+        except ValueError as exc:
+            failed(exc)
+            return
+        self.poll_running = True
+        self._run(task, done, failed=failed)
 
     def _poll_failed(self, exc):
-        self.status.set(f"Meting mislukt: {exc}")
+        if not isinstance(exc, Interrupted):
+            self.status.set(f"Meting mislukt: {exc}")
 
     # -- connecting ------------------------------------------------------------------------------
     def refresh_ports(self):
@@ -966,43 +985,52 @@ class MotorApp:
         if not ports:
             self.status.set("Geen COM-poorten gevonden")
             return
+        unit = self.units.get()
+
+        def report(text):
+            self.worker.post(self.status.set, text)
+
+        def failed(exc):
+            self._set_scanning(False)
+            self.status.set("Zoeken gestopt" if isinstance(exc, Interrupted) else f"Zoeken mislukt: {exc}")
+        try:
+            task = self._with_pulses(lambda: driver_tasks.scan(self.controller, ports, report, unit))
+        except ValueError as exc:
+            failed(exc)
+            return
         self.status.set(f"Stap 1/3 · {len(ports)} COM-poort(en) gevonden · driver zoeken…")
         self._set_scanning(True)
-        threading.Thread(target=self._probe_ports, args=(ports,), daemon=True).start()
+        self._run(task, lambda result: self._scan_done(result, unit), failed=failed)
 
-    def _probe_ports(self, ports):
-        result = self.controller.scan_and_connect(
-            ports, report_progress=lambda text: self.root.after(0, self.status.set, text))
-        self.root.after(0, self._scan_done, result)
-
-    def _scan_done(self, result):
+    def _scan_done(self, result, unit):
         self._set_scanning(False)
         if not result:
             self.status.set("Geen driver gevonden · controleer DIP 8, A/B, baudrate en slave-ID")
             return
-        port, baud, address, parity, stopbits, identity = result
+        (port, baud, address, parity, stopbits, identity), session = result
         self.port.set(port)
         self.address.set(str(address))
         self.baudrate.set(str(baud))
         self.parity.set(parity)
-        unit = self.units.get()
-        summary = f"Verbonden · {port} · {baud} baud · {parity}{stopbits} · slave {address} · ID 0x{identity:04X}"
-        try:
-            self._run(self._with_pulses(lambda: driver_tasks.start_session(self.controller, unit)),
-                      lambda session: self._connected(summary, session, unit), "Verbinding")
-        except ValueError as exc:
-            messagebox.showerror("Verbinding", str(exc))
+        self._connected(f"Verbonden · {port} · {baud} baud · {parity}{stopbits} · slave {address} · "
+                        f"ID 0x{identity:04X}", session, unit)
 
     def connect(self):
         title = "Verbinding"
-        if self._learning_blocks(title):
+        if self.scanning or self._learning_blocks(title):
             return
         port, unit = self.port.get(), self.units.get()
         baudrate, parity = int(self.baudrate.get()), self.parity.get()
 
         def failed(exc):
+            self._set_scanning(False)
             self.status.set("Verbinding mislukt")
-            messagebox.showerror(title, str(exc))
+            if not isinstance(exc, Interrupted):
+                messagebox.showerror(title, str(exc))
+
+        def done(result):
+            self._set_scanning(False)
+            self._connected(f"Verbonden · {port} · slave {address} · ID 0x{result[0]:04X}", result[1], unit)
         try:
             address = parse_register(self.address.get(), "Slave-adres")
             task = self._with_pulses(lambda: driver_tasks.connect(
@@ -1011,8 +1039,8 @@ class MotorApp:
             failed(exc)
             return
         self.status.set(f"Verbinden met {port}…")
-        self._run(task, lambda result: self._connected(
-            f"Verbonden · {port} · slave {address} · ID 0x{result[0]:04X}", result[1], unit), failed=failed)
+        self._set_scanning(True)
+        self._run(task, done, failed=failed)
 
     def _connected(self, summary, session, unit):
         """Shared start of a session, after connecting by hand or by scanning."""
@@ -1092,27 +1120,28 @@ class MotorApp:
         def failed(exc):
             if isinstance(exc, MoveTooSmall):
                 messagebox.showwarning("Beweging te klein", str(exc))
-            else:
+            elif not isinstance(exc, Interrupted):
                 messagebox.showerror(title, str(exc))
         self._run(task, done, failed=failed)
 
     def stop(self):
-        self._send_stop(self.controller.stop, "Normale stop verzonden", "Stop")
+        self._send_stop(False, "Normale stop verzonden", "Stop")
 
     def emergency_brake(self):
-        self._send_stop(self.controller.emergency_brake, "Noodrem verzonden", "Noodrem")
+        self._send_stop(True, "Noodrem verzonden", "Noodrem")
 
-    def _send_stop(self, command, message, title):
-        if self.controller.learning:
-            self._run(lambda: self.learning.abort("Het inleren is op jouw verzoek gestopt.", command),
-                      self._show_learning, title)
-            return
-
-        def done(_result):
+    def _send_stop(self, emergency, message, title):
+        """Stop ahead of everything else that is waiting or running."""
+        def done(learning_update):
+            if learning_update:
+                self._show_learning(learning_update)
+                return
             if self.move_state:
                 self.move_state = "stopped"
             self.status.set(message)
-        self._run(command, done, title)
+        self.worker.submit_urgent(
+            lambda: driver_tasks.stop(self.controller, self.learning, emergency), done,
+            lambda exc: messagebox.showerror(title, str(exc)))
 
     # -- motor learning --------------------------------------------------------------------------
     def _set_learn_status(self, text, color):
@@ -1137,7 +1166,8 @@ class MotorApp:
 
         def refused(exc):
             self.learn_button.configure(state="normal")
-            messagebox.showerror(title, str(exc))
+            if not isinstance(exc, Interrupted):
+                messagebox.showerror(title, str(exc))
         self._run(self.controller.check_learning_allowed, allowed, title)
 
     def _poll_learning(self):
@@ -1218,7 +1248,8 @@ class MotorApp:
             if message:
                 self.status.set(message)
         self._run(lambda: driver_tasks.read_fields(self.controller, unit), done,
-                  failed=lambda exc: self.status.set(f"Driverinstellingen niet uitleesbaar: {exc}"))
+                  failed=lambda exc: None if isinstance(exc, Interrupted) else self.status.set(
+                      f"Driverinstellingen niet uitleesbaar: {exc}"))
 
     def apply_protection(self):
         title, unit = "Motorbeveiliging", self.units.get()
@@ -1232,7 +1263,8 @@ class MotorApp:
         if question and not messagebox.askyesno(title, question):
             return
         self._run(lambda: driver_tasks.apply_protection(self.controller, wanted, unit),
-                  lambda applied: self._settings_applied(applied, unit, title), title)
+                  lambda applied: self._settings_applied(applied, unit, title), title,
+                  interrupted=PARTLY_APPLIED)
 
     def apply_holding(self):
         title, unit = "Remmen, vasthouden en eindschakelaars", self.units.get()
@@ -1250,7 +1282,8 @@ class MotorApp:
                     title, "De eindschakelaars stoppen de motor dan niet meer. Toch uitschakelen?"):
                 return
             self._run(lambda: driver_tasks.apply_holding(self.controller, wanted, deceleration, unit),
-                      lambda applied: self._settings_applied(applied, unit, title), title)
+                      lambda applied: self._settings_applied(applied, unit, title), title,
+                      interrupted=PARTLY_APPLIED)
         if wanted.get(0x0080) == LIMIT_SWITCHES_OFF:
             self._run(lambda: self.controller.read_register(0x0080), apply, title)
         else:
@@ -1283,7 +1316,8 @@ class MotorApp:
                            f"Alarm bij driverfout: {'onderdrukt' if alarm else 'actief'}\n\n"
                            "Andere maximums opslaan? Kies Nee en klik eerst op ‘Limieten toepassen’."):
                 self._run(self.controller.save_all, lambda _result: self.status.set(
-                    "Alle instellingen zijn blijvend in de driver opgeslagen"), title)
+                    "Alle instellingen zijn blijvend in de driver opgeslagen"), title,
+                    interrupted="Het opslaan is onderbroken door een stopcommando. Sla de instellingen opnieuw op.")
         # Reading the alarm first gives the clearest message when no driver is connected.
         self._run(lambda: (self.controller.read_register(0x0099),
                            self.controller.wanted_maximums(unit))[::-1], ask, title)
@@ -1298,7 +1332,8 @@ class MotorApp:
 
         def failed(exc):
             self.alarm_suppressed.set(self.alarm_register_value)
-            messagebox.showerror("Alarminstelling", str(exc))
+            if not isinstance(exc, Interrupted):
+                messagebox.showerror("Alarminstelling", str(exc))
         self._run(lambda: self.controller.write_register(0x0099, value), done, failed=failed)
 
     def _select_pid_mode(self, _event=None):
@@ -1323,7 +1358,8 @@ class MotorApp:
             messagebox.showerror(title, str(exc))
             return
         self._run(lambda: self.controller.write_pid(mode, *values),
-                  lambda _result: self.status.set(f"PID toegepast · {mode}"), title)
+                  lambda _result: self.status.set(f"PID toegepast · {mode}"), title,
+                  interrupted=PARTLY_APPLIED)
 
     def write_register(self):
         title = "Register schrijven"
@@ -1382,7 +1418,8 @@ class MotorApp:
                 messagebox.showinfo(title, "De driver heeft al precies deze instellingen.")
             elif self._confirm_restore(changes, skipped):
                 self._run(lambda: driver_tasks.restore(self.controller, changes, unit),
-                          lambda restored: self._restored(restored, len(changes), unit), title)
+                          lambda restored: self._restored(restored, len(changes), unit), title,
+                          interrupted=PARTLY_APPLIED)
         self._run(lambda: driver_tasks.prepare_restore(self.controller, backup), compared, title)
 
     def _restored(self, restored, count, unit):
@@ -1506,11 +1543,14 @@ class MotorApp:
         if self.controller.learning:
             if not messagebox.askyesno("Motor inleren", "De motor wordt nog ingeleerd. Stoppen en de app sluiten?"):
                 return
-            if self.controller.learning:  # It may have finished while the question was open.
-                self._show_learning(self.learning.abort("Het inleren is gestopt omdat je de app sluit."))
-        for job in (self.poll_job, self.learn_job):
+
+        def last_task():
+            if self.controller.learning:
+                return self.learning.abort("Het inleren is gestopt omdat je de app sluit.")
+        for job in (self.poll_job, self.learn_job, self.dispatch_job):
             if job is not None:
                 self.root.after_cancel(job)
-        self.poll_job = self.learn_job = None
-        self.controller.close()
+        update = self.worker.close(last_task)
+        if update:
+            messagebox.showwarning("Motor inleren", update.message)
         self.root.destroy()

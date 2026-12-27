@@ -23,6 +23,7 @@ commando om de pakketten later handmatig te installeren.
 - `app_logic.py` bevat berekeningen, invoercontrole en statusteksten.
 - `driver_tasks.py` bevat complete taken, zoals verbinden en een back-up terugzetten.
 - `motor_learning.py` bevat de stappen van het inleren.
+- `driver_worker.py` stuurt alle berichten naar de driver vanuit een eigen thread.
 - `motor_controller.py` bevat Modbus-communicatie, positieomrekening en de bewegingslimieten.
 - `driver_settings.py` bevat de lijst met driverinstellingen en de opslag van back-ups.
 - `requirements.txt` bevat de externe Python-pakketten.
@@ -89,7 +90,8 @@ de stoptijd bij blokkering (`0x008E`) en de stoptijd bij verbindingsverlies (`0x
 de 4,8 A van de motor vraagt de app om bevestiging. Met een stoptijd bij verbindingsverlies
 stopt de driver de motor als er geen berichten meer komen, bijvoorbeeld door een losse kabel
 of een vastgelopen pc. De app blijft daarvoor vaak genoeg berichten sturen, ook als live
-verversen uit staat.
+verversen uit staat. Reageert het venster van de app zelf 2 seconden niet meer, dan stoppen die
+berichten, omdat de stopknop dan ook niet werkt.
 
 Daaronder stel je de vertraging in (`0x0053` nu, `0x0065` als standaard en zo nodig het
 maximum `0x0064`), de houdstroom (`0x0078`) en de werking van de eindschakelaars (`0x0080`).
@@ -130,6 +132,11 @@ Bij het verbinden zet de app het alarm uit, dus een back-up bevat meestal
 **STOP MOTOR** stuurt een normale stop. **NOODREM** stuurt het noodremcommando van de driver
 (register `0x0040` = 1); de maximale remstroom staat in register `0x006C`. Beide werken via
 de RS485-verbinding en vervangen dus geen echte noodstop die de voeding uitschakelt.
+
+Beide gaan voor op al het andere: wachtende opdrachten vervallen en een lopende taak stopt
+vóór het volgende bericht. De app wacht dus hooguit op één lopend bericht, of tijdens het
+verbinden op het afronden daarvan. Antwoordt de driver niet, dan probeert de app het tot drie
+keer. Het venster blijft intussen reageren.
 
 ## Positie-eenheid en nulpunt
 
