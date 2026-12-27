@@ -57,9 +57,36 @@ class LearningTest(InterfaceTest):
         self.start()
         self.window.admin.brake_button.click()
         self.assertIn("Schakel de voeding uit", self.finish())
-        self.assertEqual(self.page.heading.text(), "Inleren afgebroken")
+        self.wait_for(lambda: self.page.heading.text() == "Inleren gestopt")
         self.assertFalse(self.session.learning_busy)
         self.assertEqual(self.window.operator.headline.text(), "Nulpunt onbekend")
+
+    def test_driver_that_keeps_learning_after_stop(self):
+        self.driver.learning_seconds = 1.5
+        self.driver.stop_ends_learning = False
+        self.connect()
+        self.start()
+        self.window.admin.stop_button.click()
+        self.finish()
+        self.window.overlay.dialog.yes_button.click()
+        self.wait_for(lambda: self.page.heading.text() == "Driver leert nog in")
+        self.assertEqual(self.window.operator.headline.text(), "Let op de motor")
+        for action in (self.session.set_zero, lambda: self.session.move_to(90, "graden")):
+            action()
+            self.assertIn("niet zeker", self.dialog())
+            self.window.overlay.dialog.yes_button.click()
+        self.driver.online = False
+        self.wait_for(lambda: self.page.heading.text() == "Status onbekend")
+        self.driver.online = True
+        self.wait_for(lambda: self.page.heading.text() == "Inleren gestopt")
+        self.assertEqual(self.driver.moves, [])
+
+    def test_driver_is_still_learning_when_connecting(self):
+        self.driver.learning_seconds = 1
+        self.driver._write(0x00E1, 1)
+        self.connect()
+        self.wait_for(lambda: self.page.heading.text() == "Driver leert nog in")
+        self.wait_for(lambda: self.page.heading.text() == "Inleren gestopt")
 
     def test_stop_right_after_start(self):
         self.driver.learning_seconds = 60

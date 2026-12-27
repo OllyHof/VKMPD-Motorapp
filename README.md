@@ -58,6 +58,8 @@ py tests/run_simulated_app.py --nieuw
 Bovenin wissel je tussen **Operator** en **Admin**. **Stop** en **Noodrem** staan in beide modi altijd
 in beeld en blijven werken als er een melding of vraag openstaat.
 
+- Admin vraagt een pincode van vier cijfers. De eerste keer kies je die zelf. Op de pagina **Verbinding**
+  kun je de pincode wijzigen of uitzetten, en kiezen of de app in Operator start.
 - In Operator zoekt **Verbinden** zelf de driver op alle COM-poorten.
 - In Operator zie je de as op een grote wijzerplaat. Je beweegt met stappen van 15° of 90°, naar een
   positie of terug naar nul. Druk je op een stap terwijl de motor nog beweegt, dan telt die bij het
@@ -72,12 +74,28 @@ in beeld en blijven werken als er een melding of vraag openstaat.
   een blauwe rand met de oude waarde eronder. Een wijziging werkt pas na **Toepassen**, ook de positielimiet
   en de pulsen per omwenteling. **Lees uit driver** haalt je wijzigingen op die pagina weg.
 - **Alles opslaan in driver** bewaart wat nu in de driver geldt, ook na uitschakelen.
-- Op **Motor inleren** vink je eerst drie controles aan. Tijdens het inleren breken **Stop** en **Noodrem**
-  het inleren af.
+- Op **Motor inleren** vink je eerst drie controles aan. **Stop** en **Noodrem** sturen tijdens
+  het inleren een stopcommando, maar het is niet zeker dat de driver het inleren dan afbreekt. Houd
+  daarom de voedingsschakelaar binnen handbereik. Na een stop blijft de app de status van de driver zelf
+  tonen (`0x00E2`). Tot de driver meldt dat hij klaar is, zijn bewegen en een nieuw nulpunt geblokkeerd.
 - Op **Back-ups** maak, exporteer, importeer en verwijder je back-ups. **Terugzetten…** toont eerst een
   tabel met alle waarden die veranderen.
 - In Admin kies je op de pagina **Verbinding** zelf de poort, en lees of schrijf je registers.
   **Verbreken** kan alleen als de motor stilstaat, omdat je hem daarna niet meer kunt stoppen.
+
+### Pincode vergeten
+
+De pincode en de startmodus staan in het Windows-register, onder
+`HKEY_CURRENT_USER\Software\VKMPD\Motorbediening`. De pincode is niet als leesbare tekst opgeslagen,
+alleen als gezouten hash. Ben je hem vergeten, verwijder dan de waarde `AdminPin`. De app vraagt daarna om
+een nieuwe:
+
+```powershell
+Remove-ItemProperty HKCU:\Software\VKMPD\Motorbediening -Name AdminPin
+```
+
+De pincode voorkomt dat iemand per ongeluk instellingen verandert. Het is geen sterke beveiliging: wie
+op hetzelfde Windows-account werkt, kan hem op deze manier ook verwijderen.
 
 ## Bediening
 

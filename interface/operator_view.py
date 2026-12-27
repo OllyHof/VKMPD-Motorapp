@@ -183,7 +183,13 @@ class OperatorView(QFrame):
         if session.link == "connecting":
             return "connect", "Verbinden…", session.message
         if session.learning_busy:
-            return "", "Motor wordt ingeleerd", "De motor draait. Met Stop of Noodrem breek je het inleren af."
+            return "", "Motor wordt ingeleerd", ("De motor draait. Stop en Noodrem sturen een stop, maar het is niet "
+                                                 "zeker dat de driver dan stopt. Houd de voedingsschakelaar bij de "
+                                                 "hand.")
+        if session.driver_learning in ("busy", "unknown"):
+            text = ("De driver meldt dat hij nog inleert." if session.driver_learning == "busy" else
+                    "De driver geeft niet door of het inleren is gestopt.")
+            return "", "Let op de motor", f"{text} Schakel de voeding uit als de motor nog draait."
         if session.controller.zero_lost:
             return "", "Nulpunt onbekend", ("De app weet niet meer waar de as staat. Vraag de beheerder "
                                             "om het nulpunt opnieuw in te stellen.")

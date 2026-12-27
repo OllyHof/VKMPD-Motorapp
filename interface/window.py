@@ -6,11 +6,13 @@ import sys
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QMessageBox, QStackedWidget, QWidget
 
+from app_settings import AppSettings
 from driver_settings import BackupStore
 from interface import style
 from interface.admin_view import HEADER_HEIGHT, AdminView
 from interface.operator_view import SIDE_WIDTH, OperatorView
 from interface.overlay import Notice, Overlay, Question
+from interface.pin import PinDialog
 from interface.session import Session
 from interface.widgets import column
 
@@ -18,14 +20,16 @@ TITLE = "VKMPD | Motorbediening"
 
 
 class MainWindow(QWidget):
-    def __init__(self, backup_store=None):
+    def __init__(self, backup_store=None, settings=None):
         super().__init__()
         self.setWindowTitle(TITLE)
         self.session = Session()
+        self.settings = settings or AppSettings()
         self.close_question, self.close_confirmed = None, False
         self.operator = OperatorView(self.session)
         self.overlay = Overlay(self)
-        self.admin = AdminView(self.session, backup_store or BackupStore(), self.overlay.show_dialog)
+        self.admin = AdminView(self.session, backup_store or BackupStore(), self.settings, self.overlay.show_dialog,
+                               self.change_pin)
         self.views = QStackedWidget()
         self.views.addWidget(self.operator)
         self.views.addWidget(self.admin)
@@ -39,6 +43,8 @@ class MainWindow(QWidget):
         available = self.screen().availableGeometry()
         self.resize(min(1280, available.width() - 40), min(800, available.height() - 60))
         self.show_mode("operator")
+        if not self.settings.start_in_operator:
+            self.choose_mode("admin")
 
     # -- modes -----------------------------------------------------------------------------------
     @property
@@ -46,7 +52,31 @@ class MainWindow(QWidget):
         return "admin" if self.views.currentWidget() is self.admin else "operator"
 
     def choose_mode(self, mode):
-        self.show_mode(mode)
+        """Switch as asked by the user; Admin can need a PIN."""
+        if mode == "operator" or not self.settings.ask_pin:
+            self.show_mode(mode)
+        elif self.settings.has_pin:
+            self.overlay.show_dialog(PinDialog(lambda _pin: self.show_mode("admin"), self.settings.check_pin))
+        else:
+            self.overlay.show_dialog(PinDialog(self._first_pin))
+
+    def _first_pin(self, pin):
+        if self._save_pin(pin):
+            self.show_mode("admin")
+
+    def change_pin(self):
+        self.overlay.show_dialog(PinDialog(self._save_pin, operator=False))
+
+    def _save_pin(self, pin):
+        try:
+            self.settings.set_pin(pin)
+            self.settings.ask_pin = True
+        except OSError as exc:
+            self.session.notice.emit("Pincode", f"Niet opgeslagen: {exc}")
+            return False
+        self.admin.pages["Verbinding"].show_access()
+        self.session.say("Pincode opgeslagen")
+        return True
 
     def show_mode(self, mode):
         self.views.setCurrentWidget(self.admin if mode == "admin" else self.operator)
@@ -91,7 +121,8 @@ class MainWindow(QWidget):
 
         def closed():
             self.close_question = None
-        self.close_question = Question("Motor inleren", "De motor wordt nog ingeleerd. Stoppen en de app sluiten?",
+        self.close_question = Question("Motor inleren", "De motor wordt nog ingeleerd. Een stop versturen en de app "
+                                       "sluiten? Het is niet zeker dat de motor dan stopt.",
                                        "Stoppen en sluiten", yes)
         self.close_question.closed.connect(closed)
         self.overlay.show_dialog(self.close_question)

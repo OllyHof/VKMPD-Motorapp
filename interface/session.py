@@ -56,6 +56,8 @@ class Session(QObject):
         self.learning_busy = False
         self.learning_update = None  # result of the last motor learning in this connection
         self.learning_seconds = 0
+        # What the driver itself says after learning was cut off: busy, unknown or ended; else None.
+        self.driver_learning = None
 
         self._message_timer = QTimer(self, singleShot=True, interval=8000)
         self._message_timer.timeout.connect(self._clear_message)
@@ -64,6 +66,8 @@ class Session(QObject):
         self._poll_running = False
         self._learning_timer = QTimer(self, singleShot=True, interval=250)
         self._learning_timer.timeout.connect(self._poll_learning)
+        self._watch_timer = QTimer(self, singleShot=True, interval=500)
+        self._watch_timer.timeout.connect(self._watch_driver_learning)
         self._dispatch_timer = QTimer(self, interval=15)
         self._dispatch_timer.timeout.connect(self.worker.dispatch)
         self._dispatch_timer.start()
@@ -182,7 +186,8 @@ class Session(QObject):
         """The session ended or did not start."""
         self._poll_timer.stop()
         self.link, self.silent = "off", False
-        self.learned = self.learning_update = None
+        self.learned = self.learning_update = self.driver_learning = None
+        self._watch_timer.stop()
         self._forget_movement()
         self.description = ""
         for key in [key for key in self.fields.used if not isinstance(key, str) or key == "deceleration"]:
@@ -196,7 +201,8 @@ class Session(QObject):
 
     def _start(self, port, baudrate, parity, address, identity, session, unit):
         self.link, self.silent = "on", False
-        self.learned, self.learning_update = session.learned, None
+        self.learned, self.learning_update, self.driver_learning = session.learned, None, None
+        self._watch_driver_learning()  # the driver can still be learning from an earlier session
         self._forget_movement()
         self.description = f"{port}, slave-adres {address}"
         self.connected.emit(port, baudrate, parity, address)
@@ -297,6 +303,8 @@ class Session(QObject):
 
     def _move(self, target, unit):
         """Start a movement; target() runs in the driver thread and gives the goal."""
+        if self._still_learning("Bewegen"):
+            return
         fields, factor = self.fields, unit_factor(self.unit, unit)
         speed, acceleration = fields.number("speed") * factor, fields.number("acceleration") * factor
         mode = fields.used["limit_mode"]
@@ -321,6 +329,8 @@ class Session(QObject):
         self.run(self.with_pulses(task), done, "Bewegen")
 
     def set_zero(self):
+        if self._still_learning("Nulpunt"):
+            return
         self.run(self.controller.set_zero, lambda _result: self._zero_is_here(), "Nulpunt")
 
     def _zero_is_here(self):
@@ -554,6 +564,8 @@ class Session(QObject):
             self.show_error(title, exc)
         self._learning_started = time.monotonic()
         self.learning_busy, self.learning_seconds, self.learning_update = True, 0, None
+        self.driver_learning = None
+        self._watch_timer.stop()
         self.move_state, self.blocked = None, False
         self.changed.emit()
         self.run(task, done, failed=failed)
@@ -575,8 +587,35 @@ class Session(QObject):
             self.learned = True
         if not self.controller.zero_lost:
             self._zero_is_here()
+        if self.controller.zero_lost:  # Not finished normally, so do not assume that the motor stopped.
+            self.driver_learning = "unknown"
+            self._watch_driver_learning()
         self.say(update.status)
         self.notice.emit("Motor inleren", update.message)
+
+    def _watch_driver_learning(self):
+        """Keep reading the driver's own learning status until it says that learning ended."""
+        def show(state):
+            if self.link != "on" or self.learning_busy:
+                return
+            if self.driver_learning is None and state != "busy":
+                return  # Just connected, and nothing is going on.
+            self.driver_learning = state
+            if state == "busy":
+                self.controller.zero_lost = True  # The shaft turns without the app asking for it.
+            if state != "ended":
+                self._watch_timer.start()
+            self.changed.emit()
+        if self.link == "on" and not self.learning_busy:
+            self.run(self.controller.learning_state, lambda result: show("busy" if result[0] in (1, 2) else "ended"),
+                     failed=lambda _exc: show("unknown"))
+
+    def _still_learning(self, title):
+        if self.driver_learning in ("busy", "unknown"):
+            self.notice.emit(title, "Het is niet zeker dat het inleren is gestopt. Wacht tot de driver meldt dat hij "
+                                    "klaar is, of schakel de voeding uit.")
+            return True
+        return False
 
     # -- stopping --------------------------------------------------------------------------------
     def stop(self):
@@ -601,7 +640,7 @@ class Session(QObject):
     # -- closing ---------------------------------------------------------------------------------
     def close(self):
         """Stop the background work; return the update when this ended motor learning."""
-        for timer in (self._poll_timer, self._learning_timer, self._message_timer, self._dispatch_timer):
+        for timer in (self._poll_timer, self._learning_timer, self._watch_timer, self._message_timer, self._dispatch_timer):
             timer.stop()
 
         def last_task():

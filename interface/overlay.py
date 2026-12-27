@@ -86,13 +86,20 @@ class Overlay(QWidget):
         self.hide()
 
     def show_dialog(self, dialog):
+        """Show a dialog, or let it wait. A notice goes on top of a question, as it can be about Stop."""
+        dialog.closed.connect(self._closed)
+        if isinstance(dialog, Notice) and self.dialog and not isinstance(self.dialog, Notice):
+            self.box.removeWidget(self.dialog)
+            self.dialog.hide()
+            self.waiting[:0] = [dialog, self.dialog]
+            self._next()
+            return
         self.waiting.append(dialog)
         if not self.dialog:
             self._next()
 
     def _next(self):
         self.dialog = self.waiting.pop(0)
-        self.dialog.closed.connect(self._closed)
         self.box.addWidget(self.dialog, 0, Qt.AlignCenter)
         self.active.emit(True)
         self.show()

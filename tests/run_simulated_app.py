@@ -7,10 +7,12 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 
-from driver_settings import REGISTRY_PATH, BackupStore  # noqa: E402
+from app_settings import SETTINGS_PATH, AppSettings  # noqa: E402
+from driver_settings import BackupStore  # noqa: E402
 from motor_controller import MotorController  # noqa: E402
 from simulated_driver import SimulatedDriver, connected_to  # noqa: E402
 
+SIMULATED_PATH = SETTINGS_PATH + " (simulatie)"
 driver = SimulatedDriver()
 driver.registers[0x0075] = 1
 driver.reply_delay = 0.03
@@ -22,8 +24,9 @@ with connected_to(driver):
         from interface import window
 
         window.TITLE += " (SIMULATIE)"
-        # Kept apart, so simulated back-ups never mix with those of a real driver.
-        window.main(backup_store=BackupStore(REGISTRY_PATH + " (simulatie)"))
+        # Kept apart, so simulated back-ups and the PIN never mix with the real ones.
+        window.main(backup_store=BackupStore(SIMULATED_PATH + r"\Backups"),
+                    settings=AppSettings(SIMULATED_PATH))
     else:
         import tkinter as tk
 

@@ -1161,7 +1161,7 @@ class MotorApp:
 
         def started(update):
             self.move_state = None
-            self.status.set("Motor wordt ingeleerd · STOP MOTOR breekt af")
+            self.status.set("Motor wordt ingeleerd · STOP MOTOR stuurt een stop, houd de voedingsschakelaar bij de hand")
             self._show_learning(update)
 
         def refused(exc):

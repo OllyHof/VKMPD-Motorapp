@@ -88,6 +88,6 @@ class MotorLearning:
                 pass  # The message below already tells the user to check the motor.
         self.controller.zero_lost = True
         return LearningUpdate(
-            "aborted", "Inleren afgebroken",
+            "aborted", "Stop verstuurd",
             f"{reason}\n\nEr is een stopcommando verstuurd, maar het is niet bekend of dat inleren altijd "
             "afbreekt. Schakel de voeding uit als de motor nog draait.")

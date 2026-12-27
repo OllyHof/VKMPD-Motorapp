@@ -39,7 +39,7 @@ def scrolling(page):
 
 
 class AdminView(QFrame):
-    def __init__(self, session, backup_store, show_dialog):
+    def __init__(self, session, backup_store, settings, show_dialog, change_pin):
         super().__init__()
         self.setObjectName("admin")
         self.session = session
@@ -59,7 +59,7 @@ class AdminView(QFrame):
                       "Motorbeveiliging": ProtectionPage(session),
                       "Motor inleren": LearningPage(session, lambda: self.open("Motorbeveiliging")),
                       "Back-ups": BackupPage(session, backup_store, show_dialog),
-                      "Verbinding": ConnectionPage(session)}
+                      "Verbinding": ConnectionPage(session, settings, change_pin)}
         self.stack = QStackedWidget()
         self.menu = QButtonGroup(self)
         items = []

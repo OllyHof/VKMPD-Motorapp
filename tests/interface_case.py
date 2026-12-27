@@ -8,6 +8,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from app_settings import AppSettings  # noqa: E402
 from driver_settings import parse_backup  # noqa: E402
 from interface import window  # noqa: E402
 from motor_controller import MotorController  # noqa: E402
@@ -32,6 +33,19 @@ class MemoryBackups:
         del self.items[backup_id]
 
 
+class MemorySettings(AppSettings):
+    """AppSettings without the Windows registry."""
+    def __init__(self):
+        super().__init__()
+        self.values = {}
+
+    def _read(self, name):
+        return self.values.get(name)
+
+    def _write(self, name, value):
+        self.values[name] = value
+
+
 class InterfaceTest(unittest.TestCase):
     def setUp(self):
         self.app = window.create_application()
@@ -44,8 +58,8 @@ class InterfaceTest(unittest.TestCase):
         hook = mock.patch.object(sys, "excepthook", lambda *error: self.errors.append(error))
         hook.start()
         self.addCleanup(hook.stop)
-        self.backups = MemoryBackups()
-        self.window = window.MainWindow(backup_store=self.backups)
+        self.backups, self.settings = MemoryBackups(), MemorySettings()
+        self.window = window.MainWindow(backup_store=self.backups, settings=self.settings)
         self.session = self.window.session
         self.window.show()
         self.addCleanup(self.close)

@@ -44,6 +44,7 @@ class SimulatedDriver:
         self.unwritable = set()         # writes to these registers are refused
         self.learning_seconds = 0.4
         self.learning_succeeds = True
+        self.stop_ends_learning = True  # The manual does not say what the real driver does.
         self.reads = 0
         self.writes = []
         self.moves = []                 # travelled distance of each move, in pulses
@@ -151,7 +152,7 @@ class SimulatedDriver:
                 self.registers[0x0022] = round(direction * rpm * 4) & 0xFFFF  # 0.1 Hz with 8 poles
                 self.registers[0x0034] = round(rpm)
                 self.registers[0x0023] = 0
-        elif address == 0x00E1:
+        elif address == 0x00E1 and (value or self.stop_ends_learning):
             self._learning_since = time.monotonic() if value else None
             self.registers[0x00E2] = value
 

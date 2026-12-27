@@ -28,6 +28,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 #adminHeader {{ background: {INK}; border: 0; border-bottom: 1px solid {LINE}; }}
 #adminMenu {{ background: {INK}; border: 0; border-right: 1px solid {LINE}; }}
 #card {{ background: {PANEL}; border: 1px solid {LINE}; border-radius: 10px; }}
+#pinCard {{ background: {CREAM}; border: 0; border-radius: 12px; }}
 #strip {{ background: {RAISED}; border: 0; border-radius: 10px; }}
 #line {{ background: {LINE}; }}
 

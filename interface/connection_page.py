@@ -5,15 +5,15 @@ from PySide6.QtWidgets import QWidget
 
 from app_logic import parse_register
 from interface import style
-from interface.widgets import Combo, Entry, button, card, column, label, labelled, row
+from interface.widgets import Check, Combo, Entry, button, card, column, label, labelled, row
 from motor_controller import MotorController
 
 
 class ConnectionPage(QWidget):
-    def __init__(self, session):
+    def __init__(self, session, settings, change_pin):
         super().__init__()
-        self.session = session
-        self.setLayout(column(self._connection(), self._registers(), None, spacing=14, margins=(20, 18, 20, 18)))
+        self.session, self.settings, self.change_pin = session, settings, change_pin
+        self.setLayout(column(self._connection(), self._registers(), self._access(), None, spacing=14, margins=(20, 18, 20, 18)))
         session.connected.connect(self._connected)
         session.changed.connect(self.refresh)
         self.refresh_ports()
@@ -69,6 +69,37 @@ class ConnectionPage(QWidget):
         self.disconnect_button.setVisible(link == "on")
         for widget in (self.connect_button, self.scan_button):
             widget.setEnabled(link != "connecting")
+
+    # -- modes -----------------------------------------------------------------------------------
+    def _access(self):
+        self.start_check = Check("De app start in Operator")
+        self.start_check.clicked.connect(lambda value: self._save("start_in_operator", value))
+        self.pin_check = Check("Vraag een pincode om naar Admin te gaan")
+        self.pin_check.clicked.connect(self._ask_pin)
+        self.pin_button = button("Pincode wijzigen", clicked=self.change_pin)
+        self.show_access()
+        checks = row(column(self.start_check, self.pin_check, spacing=4), None, self.pin_button)
+        return card(label("Operator en Admin", 17, 600), checks, spacing=8)
+
+    def show_access(self):
+        self.start_check.setChecked(self.settings.start_in_operator)
+        self.pin_check.setChecked(self.settings.ask_pin)
+        self.pin_button.setText("Pincode wijzigen" if self.settings.has_pin else "Pincode kiezen")
+        self.pin_button.setEnabled(self.settings.ask_pin)
+
+    def _ask_pin(self, value):
+        if value and not self.settings.has_pin:
+            self.show_access()  # stays off until a PIN is chosen
+            self.change_pin()
+        else:
+            self._save("ask_pin", value)
+
+    def _save(self, name, value):
+        try:
+            setattr(self.settings, name, value)
+        except OSError as exc:
+            self.session.notice.emit("Operator en Admin", f"Niet opgeslagen: {exc}")
+        self.show_access()
 
     # -- registers -------------------------------------------------------------------------------
     def _registers(self):
