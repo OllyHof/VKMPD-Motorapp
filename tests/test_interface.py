@@ -31,7 +31,7 @@ class ConnectionTest(InterfaceTest):
     def test_operator_button_searches_the_driver(self):
         self.do(self.window.operator.connect_button.click)
         self.assertEqual(self.session.link, "on")
-        self.assertTrue(self.window.operator.connect_button.isHidden())
+        self.assertFalse(self.window.operator.connect_button.isVisible())
 
     def test_failed_connection(self):
         self.driver.online = False

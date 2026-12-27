@@ -8,8 +8,10 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, QTimer, Signal
 
 import driver_tasks
-from app_logic import parse_register, poll_interval
+from app_logic import UNLIMITED, SYMMETRIC, parse_register, poll_interval, unit_factor
 from driver_worker import DriverWorker
+from interface.fields import Fields
+from interface.text import field_text
 from motor_controller import Interrupted, MotorController
 from motor_learning import MotorLearning
 
@@ -34,7 +36,9 @@ class Session(QObject):
         self.message = ""           # last short message; fades after a while
         self.telemetry = None
         self.move_state = None      # None, "moving" or "stopped"
-        self.pulses = 24.0
+        self.desired = None         # target of the last movement, in self.unit
+        self.blocked = False        # a movement was cut off by a blockage and not repeated yet
+        self.fields = Fields()
         self.live = True
         self.always_live = False    # Operator mode needs live values to follow a movement
         self.interval = 100
@@ -81,7 +85,7 @@ class Session(QObject):
 
     def with_pulses(self, task):
         """Return the task with the pulses per turn applied first."""
-        pulses, controller = self.pulses, self.controller
+        pulses, controller = self.fields.number("pulses"), self.controller
 
         def run():
             controller.pulses_per_revolution = pulses
@@ -153,18 +157,25 @@ class Session(QObject):
 
     def _connecting(self, message):
         self._poll_timer.stop()
-        self.link, self.telemetry, self.move_state = "connecting", None, None
+        self.link = "connecting"
+        self._forget_movement()
         self.say(message, keep=True)
 
     def _drop(self, message):
         """The session ended or did not start."""
         self._poll_timer.stop()
-        self.link, self.silent, self.telemetry, self.move_state = "off", False, None, None
+        self.link, self.silent = "off", False
+        self._forget_movement()
         self.description = ""
         self.say(message)
 
+    def _forget_movement(self):
+        self.telemetry = self.move_state = self.desired = None
+        self.blocked = False
+
     def _start(self, port, baudrate, parity, address, identity, session, unit):
-        self.link, self.silent, self.move_state = "on", False, None
+        self.link, self.silent = "on", False
+        self._forget_movement()
         self.description = f"{port}, slave-adres {address}"
         self.connected.emit(port, baudrate, parity, address)
         notes = [f"Driver 0x{identity:04X}, nulpunt is de huidige positie"]
@@ -174,6 +185,7 @@ class Session(QObject):
             notes.append(f"alarm niet uitgezet: {session.alarm_error}")
         if unit == self.unit:
             self.telemetry = session.telemetry
+            self.desired = session.telemetry.position
         self.say("; ".join(notes), keep=len(notes) > 1)
         self.schedule_poll()
 
@@ -217,12 +229,72 @@ class Session(QObject):
     def _measured(self, data):
         self.silent = False
         self.telemetry = data
+        if self.desired is None:
+            self.desired = data.position
+        if self.move_state == "moving" and data.stall_state:
+            self.blocked = True
         self.changed.emit()
 
     def _poll_failed(self, exc):
         if self.link == "on" and not isinstance(exc, Interrupted):
             self.silent = True
             self.say(f"Meting mislukt: {exc}")
+
+    # -- moving ----------------------------------------------------------------------------------
+    @property
+    def moving(self):
+        data = self.telemetry
+        return self.move_state == "moving" and bool(data) and not data.move_finished and not data.stall_state
+
+    def move_to(self, target, unit):
+        self._move(lambda: target, unit)
+
+    def step(self, distance, unit):
+        """Move from here, or from the target while the motor is still on its way."""
+        moving = self.move_state == "moving"
+        desired = None if self.desired is None else self.desired * unit_factor(self.unit, unit)
+
+        def target():
+            data = self.controller.telemetry(unit)
+            busy = moving and desired is not None and not data.move_finished and not data.stall_state
+            return (desired if busy else data.position) + distance
+        self._move(target, unit)
+
+    def _move(self, target, unit):
+        """Start a movement; target() runs in the driver thread and gives the goal."""
+        fields, factor = self.fields, unit_factor(self.unit, unit)
+        speed, acceleration = fields.number("speed") * factor, fields.number("acceleration") * factor
+        mode = fields.used["limit_mode"]
+        keys = ("limit", "limit") if mode == SYMMETRIC else ("limit_plus", "limit_minus")
+        positive, negative = (None, None) if mode == UNLIMITED else (fields.number(key) * factor for key in keys)
+
+        def task():
+            goal = target()
+            _current, rounded = self.controller.move_to(goal, positive, negative, speed, acceleration, unit)
+            return goal, rounded
+
+        def done(result):
+            goal, rounded = result
+            self.desired = rounded * unit_factor(unit, self.unit)
+            self.move_state, self.blocked = "moving", False
+            if self.telemetry:
+                self.telemetry = self.telemetry._replace(move_finished=False, stall_state=0)
+            if abs(rounded - goal) > 1e-4 * max(1, abs(goal)):
+                self.say(f"Doel afgerond op {field_text(rounded)} {unit}, een hele puls")
+            else:
+                self.changed.emit()
+        self.run(self.with_pulses(task), done, "Bewegen")
+
+    def set_zero(self):
+        self.run(self.controller.set_zero, lambda _result: self._zero_is_here(), "Nulpunt")
+
+    def _zero_is_here(self):
+        self.desired, self.blocked = 0.0, False
+        if self.move_state != "moving":
+            self.move_state = None
+        if self.telemetry:
+            self.telemetry = self.telemetry._replace(position=0.0)
+        self.say("Nulpunt ingesteld op de huidige positie")
 
     # -- stopping --------------------------------------------------------------------------------
     def stop(self):

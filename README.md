@@ -59,6 +59,11 @@ Bovenin wissel je tussen **Operator** en **Admin**. **Stop** en **Noodrem** staa
 in beeld en blijven werken als er een melding of vraag openstaat.
 
 - In Operator zoekt **Verbinden** zelf de driver op alle COM-poorten.
+- In Operator zie je de as op een grote wijzerplaat. Je beweegt met stappen van 15° of 90°, naar een
+  positie of terug naar nul. Druk je op een stap terwijl de motor nog beweegt, dan telt die bij het
+  doel op. Raakt de motor geblokkeerd, dan legt het scherm uit wat je moet doen. Operator werkt
+  altijd in graden en kan het nulpunt niet veranderen.
+- In Admin staan op de pagina **Bedienen** de bediening en alle meetwaarden.
 - In Admin kies je op de pagina **Verbinding** zelf de poort, en lees of schrijf je registers.
   **Verbreken** kan alleen als de motor stilstaat, omdat je hem daarna niet meer kunt stoppen.
 

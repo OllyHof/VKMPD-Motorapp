@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QButtonGroup, QFrame, QScrollArea, QStackedWidget,
 
 from interface import style
 from interface.connection_page import ConnectionPage
+from interface.motion_page import MotionPage
 from interface.widgets import ConnectionStatus, ModeSwitch, button, column, frame, label, row
 
 HEADER_HEIGHT = 72
@@ -39,7 +40,7 @@ class AdminView(QFrame):
         header.setFixedHeight(HEADER_HEIGHT)
         header.layout().setStretch(1, 1)
 
-        self.pages = {"Verbinding": ConnectionPage(session)}
+        self.pages = {"Bedienen": MotionPage(session), "Verbinding": ConnectionPage(session)}
         self.stack = QStackedWidget()
         self.menu = QButtonGroup(self)
         items = []

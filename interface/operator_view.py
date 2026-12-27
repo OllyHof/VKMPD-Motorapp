@@ -2,14 +2,26 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLineEdit, QPushButton, QWidget
 
-from app_logic import FAULTS, STALLS
+from app_logic import FAULTS, STALLS, unit_factor
 from interface import style
-from interface.text import number
-from interface.widgets import ConnectionStatus, ModeSwitch, button, column, frame, label, row
+from interface.dial import Dial
+from interface.text import degrees, number, read_number
+from interface.widgets import ConnectionStatus, ModeSwitch, Triangle, button, column, frame, label, row
 
 SIDE_WIDTH = 236
+UNIT = "graden"  # Operator mode always works in degrees
+
+
+def target_text(target):
+    """Describe the target, with the full turns that the dial cannot show."""
+    turns, rest = divmod(round(abs(target), 1), 360)
+    text = f"Doel is {degrees(target)}"
+    if not turns:
+        return text
+    whole = "een hele slag" if turns == 1 else f"{turns:.0f} hele slagen"
+    return f"{text}, {whole}{f' en {degrees(rest)}' if rest else ''} vanaf nul"
 
 
 class SideStatus(QFrame):
@@ -35,6 +47,7 @@ class OperatorView(QFrame):
         super().__init__()
         self.setObjectName("operator")
         self.session = session
+        self.shown_target = None
         self.modes = ModeSwitch("operator")
         title = label("Motorbediening", 20, 600)
         title.setFixedWidth(186)
@@ -46,12 +59,15 @@ class OperatorView(QFrame):
         self.content = QWidget()  # everything that a dialog may cover
         self.headline = label(size=38, weight=700, wrap=True)
         self.subline = label(size=18, color=style.TEAL_MUTED, wrap=True)
-        self.connect_button = button("Verbinden", "amber", session.scan, height=72)
-        self.controls = column(None, self.headline, self.subline, 14, self.connect_button, None, spacing=14)
-        self.main = QHBoxLayout(self.content)
-        self.main.setContentsMargins(40, 24, 40, 24)
-        self.main.setSpacing(40)
-        self.main.addLayout(self.controls, 1)
+        self.dial = Dial()
+        self.target_mark, self.target_label = Triangle(), label(size=17)
+        dial = column(None, self.dial, row(None, self.target_mark, self.target_label, None), None, spacing=12)
+        dial.setStretch(1, 1000)
+        self.panels = {"connect": self._connect_panel(), "move": self._move_panel(), "blocked": self._blocked_panel()}
+        controls = column(None, self.headline, self.subline, 14, *self.panels.values(), None, spacing=14)
+        self.content.setLayout(row(dial, controls, spacing=40, margins=(40, 24, 40, 24)))
+        self.content.layout().setStretch(0, 540)
+        self.content.layout().setStretch(1, 384)
 
         self.fault, self.stall = SideStatus(), SideStatus()
         self.stop_button = button("Stop", "cream", session.stop, height=72, width=188)
@@ -66,21 +82,118 @@ class OperatorView(QFrame):
         session.changed.connect(self.refresh)
         self.refresh()
 
+    def resizeEvent(self, event):
+        """Make the controls lower when the window is, so nothing gets cut off."""
+        super().resizeEvent(event)
+        height = max(46, min(72, (self.height() - 340) // 6))
+        for widget in (*self.findChildren(QPushButton), self.target):
+            if widget is self.target or widget.property("kind") in ("dark", "amber"):
+                widget.setFixedHeight(height)
+        wide = self.width() > 1200
+        self.headline.setStyleSheet(f"font-size: {38 if wide else 28}px; font-weight: 700;")
+        for widget in self.step_labels:
+            widget.setStyleSheet(f"font-size: {20 if wide else 16}px;")
+
+    # -- panels ----------------------------------------------------------------------------------
+    @staticmethod
+    def _panel(*items):
+        panel = QWidget()
+        panel.setLayout(column(*items, spacing=14))
+        return panel
+
+    def _connect_panel(self):
+        self.connect_button = button("Verbinden", "amber", self.session.scan, height=72)
+        return self._panel(self.connect_button)
+
+    def _move_panel(self):
+        steps = []
+        for sizes in ((-15, 15), (-90, 90)):
+            steps.append(row(*(button(f"{'−' if size < 0 else '+'} {abs(size)}°", "dark",
+                                      lambda size=size: self.session.step(size, UNIT), height=72)
+                               for size in sizes), spacing=14))
+        self.target = QLineEdit("0°")
+        self.target.setObjectName("target")
+        self.target.setAccessibleName("Ga naar positie")
+        self.target.setFixedHeight(72)
+        self.target.setMinimumWidth(80)
+        self.target.returnPressed.connect(self.move)
+        self.move_button = button("Beweeg", "amber", self.move, height=72)
+        goto = row(self.target, self.move_button, spacing=14)
+        goto.setStretch(0, 1)
+        goto.setStretch(1, 1)
+        self.zero_button = button("Terug naar nul", "dark", self.back_to_zero, height=72)
+        return self._panel(label("Stap vanaf hier", 18, 600), *steps, 10,
+                           label("Ga naar positie", 18, 600), goto, self.zero_button)
+
+    def _blocked_panel(self):
+        self.retry_button = button("", "amber", self.retry, height=72)
+        steps, self.step_labels = [], []
+        for number_, text in enumerate(("Druk op Stop.", "Kijk wat de as tegenhoudt en haal het weg.",
+                                        "Probeer het daarna opnieuw."), 1):
+            self.step_labels += [label(f"{number_}.", 20), label(text, 20, wrap=True)]
+            step = row(*self.step_labels[-2:], spacing=8)
+            step.setAlignment(step.itemAt(0).widget(), Qt.AlignTop)
+            step.setStretch(1, 1)
+            steps.append(step)
+        return self._panel(column(*steps, spacing=2), self.retry_button,
+                           button("Terug naar nul", "dark", self.back_to_zero, height=72),
+                           label("Gebeurt het weer? Vraag de beheerder.", 17, color=style.TEAL_MUTED, wrap=True))
+
+    def move(self):
+        try:
+            target = read_number(self.target.text(), "Ga naar positie")
+        except ValueError as exc:
+            self.session.notice.emit("Bewegen", str(exc))
+            return
+        self.session.move_to(target, UNIT)
+
+    def back_to_zero(self):
+        self.session.move_to(0, UNIT)
+
+    def retry(self):
+        self.session.move_to(self._in_degrees(self.session.desired), UNIT)
+
+    # -- showing the session ---------------------------------------------------------------------
+    def _in_degrees(self, value):
+        return None if value is None else value * unit_factor(self.session.unit, UNIT)
+
     def refresh(self):
         session, data = self.session, self.session.telemetry
-        self.connect_button.setVisible(session.link != "on")
+        position, target = self._in_degrees(data and data.position), self._in_degrees(session.desired)
+        self.dial.show_position(position, target)
+        self.target_mark.setVisible(target is not None)
+        self.target_label.setText("" if target is None else target_text(target))
+        if target != self.shown_target:
+            self.shown_target = target
+            self.target.setText(degrees(target or 0))
+        panel, title, detail = self._state(session, data, position, target)
+        for name, widget in self.panels.items():
+            widget.setVisible(name == panel)
         self.connect_button.setEnabled(session.link == "off")
-        if session.link == "off":
-            self._headline("Niet verbonden", "Sluit de driver aan en druk op Verbinden.")
-        elif session.link == "connecting":
-            self._headline("Verbinden…", session.message)
-        elif data:
-            self._headline("Verbonden", "")
-        self._side(data)
-
-    def _headline(self, title, detail):
         self.headline.setText(title)
         self.subline.setText(detail)
+        self._side(data)
+
+    def _state(self, session, data, position, target):
+        """Return the panel to show, the headline and the line below it."""
+        if session.link == "off":
+            return "connect", "Niet verbonden", "Sluit de driver aan en druk op Verbinden."
+        if session.link == "connecting":
+            return "connect", "Verbinden…", session.message
+        if session.controller.zero_lost:
+            return "", "Nulpunt onbekend", ("De driver heeft een tijd niet geantwoord. Vraag de beheerder "
+                                            "om het nulpunt opnieuw in te stellen.")
+        if session.silent or not data:
+            return "move", "Geen antwoord", "De driver reageert nu niet."
+        if session.blocked:
+            self.retry_button.setText(f"Opnieuw naar {degrees(target)}")
+            return "blocked", "Motor is geblokkeerd", f"De beweging naar {degrees(target)} is onderbroken."
+        if session.moving:
+            return "move", f"Beweegt naar {degrees(target)}", (
+                f"Nog {degrees(abs(target - position))} met {number(abs(self._in_degrees(data.speed)))} °/s")
+        if session.move_state == "stopped":
+            return "move", f"Gestopt op {degrees(position)}", "Kies een stap of een positie om verder te gaan."
+        return "move", f"Staat op {degrees(position)}", "Kies een stap of een positie."
 
     def _side(self, data):
         if not data:

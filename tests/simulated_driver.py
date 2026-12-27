@@ -78,7 +78,8 @@ class SimulatedDriver:
 
     def _halt(self):
         self._target = None
-        self.registers[0x0020] = self.registers[0x0022] = 0
+        for register in (0x0020, 0x0021, 0x0022, 0x0034):
+            self.registers[register] = 0
 
     def _tick(self):
         now = time.monotonic()
@@ -144,7 +145,11 @@ class SimulatedDriver:
                 self.set_position(target)
             else:
                 self._target = target
-                self.registers[0x0020] = 300
+                rpm = self.counts_per_second / 24 * 60
+                direction = 1 if target >= self.position() else -1
+                self.registers[0x0020], self.registers[0x0021] = 300, 124
+                self.registers[0x0022] = round(direction * rpm * 4) & 0xFFFF  # 0.1 Hz with 8 poles
+                self.registers[0x0034] = round(rpm)
                 self.registers[0x0023] = 0
         elif address == 0x00E1:
             self._learning_since = time.monotonic() if value else None
