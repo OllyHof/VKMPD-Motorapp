@@ -1,0 +1,127 @@
+import unittest
+
+from driver_settings import BY_ADDRESS
+from motor_controller import ModbusError, MotorController, MoveTooSmall
+from simulated_driver import SimulatedDriver, connected_to
+
+
+class ControllerTest(unittest.TestCase):
+    def setUp(self):
+        self.driver = SimulatedDriver()
+        patch = connected_to(self.driver)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.controller = MotorController()
+        self.controller.connect("COM1", 1)
+
+    def move(self, target, limit=360, speed=600, acceleration=1500):
+        return self.controller.move_to(target, limit, limit, speed, acceleration, "graden")
+
+    def test_first_move_starts_at_current_position(self):
+        self.assertEqual(self.controller.position("graden"), 0)
+        self.move(30)
+        self.assertEqual(self.driver.moves, [2])
+
+    def test_scan_also_sets_zero(self):
+        controller = MotorController()
+        self.assertEqual(controller.scan_and_connect(["COM1"])[:3], ("COM1", 9600, 1))
+        self.assertEqual(controller.raw_zero, 1000)
+
+    def test_move_is_blocked_after_the_driver_was_away(self):
+        self.driver.online = False
+        for _ in range(2):
+            with self.assertRaises(ModbusError):
+                self.controller.position_counts()
+        self.driver.online = True
+        self.driver.restart()
+        with self.assertRaisesRegex(RuntimeError, "nulpunt"):
+            self.move(30)
+        self.assertEqual(self.driver.moves, [])
+        self.controller.set_zero()
+        self.move(30)
+        self.assertEqual(self.driver.moves, [2])
+
+    def test_refused_write_is_reported_as_answered(self):
+        self.driver.unwritable.add(0x0099)
+        with self.assertRaises(ModbusError) as caught:
+            self.controller.write_register(0x0099, 1)
+        self.assertTrue(caught.exception.answered)
+
+    def test_small_move_sends_nothing(self):
+        self.driver.writes.clear()
+        with self.assertRaises(MoveTooSmall):
+            self.move(5)
+        self.assertEqual(self.driver.writes, [])
+        self.assertEqual(self.move(10)[1], 15)
+
+    def test_target_outside_limit_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "limiet"):
+            self.move(361)
+        self.assertEqual(self.driver.moves, [])
+
+    def test_save_all_stores_wanted_maximums_not_the_last_move(self):
+        self.move(90)
+        self.assertEqual(self.driver.registers[0x0066], 400)
+        self.controller.save_all()
+        self.assertEqual((self.driver.registers[0x0066], self.driver.registers[0x0062]), (4000, 50000))
+        self.assertEqual(self.driver.stored, [0x0160, 0x0180, 0x01C0, 0x01D0])
+        self.controller.apply_limits(600, 1500, "graden")
+        self.move(0, speed=60)
+        self.controller.save_all()
+        self.assertEqual((self.driver.registers[0x0066], self.driver.registers[0x0062]), (400, 1000))
+
+    def test_save_all_needs_a_still_motor_and_accepted_values(self):
+        self.driver.registers[0x0022] = 65000
+        with self.assertRaisesRegex(RuntimeError, "stil"):
+            self.controller.save_all()
+        self.driver.registers[0x0022] = 0
+        self.move(90)
+        self.driver.unwritable.add(0x0066)
+        with self.assertRaises(RuntimeError):
+            self.controller.save_all()
+        self.assertEqual(self.driver.stored, [])
+
+    def test_holding_current_stays_below_half_the_rated_current(self):
+        with self.assertRaisesRegex(ValueError, "houdstroom"):
+            self.controller.apply_settings({0x0078: 240})
+        self.controller.apply_settings({0x0078: 200})
+        with self.assertRaisesRegex(ValueError, "houdstroom"):
+            self.controller.apply_settings({0x006A: 400})
+        self.assertEqual(self.driver.registers[0x006A], 480)
+
+    def test_settings_ranges_and_unchanged_values(self):
+        with self.assertRaises(ValueError):
+            self.controller.apply_settings({0x006A: 800})
+        with self.assertRaisesRegex(ValueError, "minimaal 1 s"):
+            self.controller.apply_settings({0x0095: 5})
+        self.driver.writes.clear()
+        self.assertEqual(self.controller.apply_settings({0x006A: 480}), (set(), []))
+        self.assertEqual(self.driver.writes, [])
+
+    def test_communication_timeout_is_followed(self):
+        self.controller.apply_settings({0x0095: 10})
+        self.assertAlmostEqual(self.controller.comm_timeout, 1)
+        self.driver.online = False
+        for _ in range(2):
+            with self.assertRaises(ModbusError):
+                self.controller.keep_alive()
+        self.driver.online = True
+        self.driver.registers[0x0095] = 20  # a restarted driver uses its stored value
+        self.controller.keep_alive()
+        self.assertAlmostEqual(self.controller.comm_timeout, 2)
+
+    def test_deceleration_raises_the_maximum_when_needed(self):
+        self.assertAlmostEqual(self.controller.apply_deceleration(90000, "graden"), 90000)
+        self.assertEqual([self.driver.registers[a] for a in (0x0053, 0x0064, 0x0065)], [60000] * 3)
+        with self.assertRaises(ValueError):
+            self.controller.apply_deceleration(1e6, "graden")
+
+    def test_failed_block_is_read_piece_by_piece(self):
+        self.driver.unreadable.add(0x0083)
+        values, refused = self.controller.read_settings()
+        self.assertEqual(refused, [BY_ADDRESS[0x0083]])
+        self.assertEqual(values[0x0091 - 1], 9600)
+
+
+if __name__ == "__main__":
+    unittest.main()

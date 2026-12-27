@@ -185,6 +185,23 @@ positiecommando kan de motor direct laten bewegen; houd de as vrij.
 
 De app gebruikt registeradressen uit de [AQMD3605BLS-B2-handleiding](https://www.tinytronics.nl/product_files/006190_AQMD3605BLS-B2_UM_V0.90.zh-CN.en%20(1).pdf).
 
+## Testen zonder motor
+
+De map `tests` bevat een gesimuleerde driver. Voer alle tests uit met:
+
+```powershell
+py -m unittest discover tests
+```
+
+Zo start je de app zelf met de gesimuleerde driver; kies daar poort `SIMULATIE`:
+
+```powershell
+py tests/run_simulated_app.py
+```
+
+De simulatie volgt de handleiding. Hoe de echte driver zich gedraagt waar de handleiding niets
+over zegt, kun je er niet mee controleren.
+
 ## Windows-app delen als .exe
 
 Je kunt de app als één los `.exe`-bestand delen zonder dat ontvangers Python hoeven te installeren.
