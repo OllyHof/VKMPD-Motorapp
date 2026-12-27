@@ -32,12 +32,15 @@ commando om de pakketten later handmatig te installeren.
 
 De vorige interface (Tkinter) zit nog in de projectmap. Je start haar met `py motor_app.py --tk`.
 
+De handleiding voor gebruikers staat in `docs/handleiding.html` en als pdf bij de release.
+
 ## Projectbestanden
 
 - `motor_app.py` controleert de pakketten en start de app.
 - `interface/` bevat het scherm in PySide6. `session.py` verbindt het scherm met de driver, elke pagina
   heeft een eigen bestand en `style.py` bevat alle kleuren.
 - `app_settings.py` bewaart de pincode, de startmodus en de positielimiet in het Windows-register.
+- `docs/` bevat de handleiding en de schermafbeeldingen.
 - `licenses/` bevat de licenties van Qt, Python en pySerial.
 - `tk_app.py` bevat de vorige interface.
 - `app_logic.py` bevat berekeningen, invoercontrole en statusteksten.

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Handleiding Modbus-DriverApp 1.0.0</title>
+<style>
+@page { size: A4; margin: 18mm 18mm 20mm; @bottom-center { content: counter(page); font: 9pt "Segoe UI", sans-serif; color: #5b6b6d; } }
+body { font: 10.5pt/1.5 "Segoe UI", sans-serif; color: #14282b; max-width: 174mm; margin: 0 auto; }
+h1 { font-size: 26pt; line-height: 1.15; margin: 0 0 2mm; color: #0f4145; }
+h2 { font-size: 16pt; margin: 9mm 0 2mm; color: #0f4145; break-after: avoid; }
+h3 { font-size: 12pt; margin: 5mm 0 1mm; break-after: avoid; }
+p { margin: 0 0 2.5mm; }
+ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
+li { margin-bottom: 1mm; }
+img { display: block; width: 100%; border-radius: 2mm; margin: 3mm 0; break-inside: avoid; }
+img.small { width: 72%; }
+img.medium { width: 84%; }
+table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; }
+th, td { text-align: left; vertical-align: top; padding: 1.8mm 2mm; border-bottom: 1px solid #cfd9d9; }
+th { border-bottom: 2px solid #0f4145; }
+tr { break-inside: avoid; }
+.warning { background: #fff1c9; padding: 3mm 4mm; border-radius: 2mm; margin: 3mm 0 4mm; break-inside: avoid; }
+.warning ul { margin-bottom: 0; }
+.page { break-before: page; margin-top: 0; }
+</style>
+</head>
+<body>
+<h1>Handleiding Modbus-DriverApp</h1>
+<p>Versie 1.0.0, voor de motordriver AQMD3605BLS-B2</p>
+<p>Met deze app bedien je een borstelloze motor vanaf een Windows-pc. De pc praat via een USB-RS485-adapter met de driver. De app heeft twee schermen: <b>Operator</b> om de motor te bedienen en <b>Admin</b> om alles in te stellen.</p>
+
+<h2>Eerst dit: veiligheid</h2>
+<div class="warning"><ul>
+<li><b>Stop en Noodrem zijn geen echte noodstop.</b> Ze lopen via de USB-kabel en werken dus niet als de verbinding weg is. Zorg dat je de voeding altijd meteen kunt uitschakelen.</li>
+<li><b>De app begint op 3000 toeren per minuut.</b> Stel na elke start eerst een lagere snelheid in. De app onthoudt de snelheid niet.</li>
+<li>Houd handen, haren en kleding weg bij de as. De motor beweegt meteen als je op <b>Beweeg</b> of een stap drukt.</li>
+<li>Test een nieuwe opstelling zonder belasting.</li>
+<li>De positielimiet zit in de app. Kan je opstelling beschadigen, gebruik dan ook eindschakelaars of een mechanische aanslag.</li>
+</ul></div>
+
+<h2>Wat je nodig hebt</h2>
+<ul>
+<li>een pc met Windows en het bestand <b>Modbus-DriverApp.exe</b>;</li>
+<li>een USB-RS485-adapter waarvan het Windows-stuurprogramma is geïnstalleerd;</li>
+<li>de driver AQMD3605BLS-B2 met voeding en een motor met Hall-sensoren.</li>
+</ul>
+
+<h2>Aansluiten</h2>
+<ol>
+<li>Zet de voeding uit. Sluit de motor, de Hall-sensoren en de voeding aan volgens de handleiding van de driver.</li>
+<li>Verbind A en B van de adapter met A en B van de driver.</li>
+<li>Zet DIP-schakelaar 8 van de driver op <b>ON</b>. Met schakelaar 1 tot en met 7 kies je het slave-adres.</li>
+<li>Steek de adapter in de pc. Leg de USB- en RS485-kabel niet vlak naast de motordraden.</li>
+<li>Zet de voeding aan.</li>
+</ol>
+
+<h2>De app starten</h2>
+<p>Dubbelklik op <b>Modbus-DriverApp.exe</b>. Je hoeft niets te installeren. Het starten duurt een paar seconden.</p>
+<p>Windows kan waarschuwen dat de uitgever onbekend is, omdat de app niet digitaal is ondertekend. Heb je het bestand van de officiële releasepagina, klik dan op <b>Meer informatie</b> en daarna op <b>Toch uitvoeren</b>.</p>
+
+<h2 class="page">De eerste keer instellen</h2>
+<p>Doe dit één keer per opstelling, in deze volgorde.</p>
+<ol>
+<li><b>Verbind.</b> Klik in Operator op <b>Verbinden</b>. De app zoekt de driver op alle COM-poorten. Met <b>Annuleren</b> stop je het zoeken.</li>
+<li><b>Open Admin.</b> Klik rechtsboven op <b>Admin</b> en kies een pincode van vier cijfers.</li>
+<li><b>Stel de motorbeveiliging in.</b> Vul bij <b>Motorbeveiliging</b> de stroom van jouw motor in. Die staat op het typeplaatje. Zet beide stoptijden op bijvoorbeeld 1 seconde. Klik op <b>Toepassen</b>.</li>
+<li><b>Leer de motor in.</b> Alleen nodig als bij <b>Motor inleren</b> "Niet ingeleerd" staat. Zie het hoofdstuk "Motor inleren".</li>
+<li><b>Stel de beweging in.</b> Kies bij <b>Instellingen</b> een lage snelheid, bijvoorbeeld 360 °/s (60 toeren per minuut), en een positielimiet. Klik op <b>Toepassen</b>.</li>
+<li><b>Controleer de pulsen per omwenteling.</b> De app gaat uit van 24, passend bij een motor met 8 polen. Beweeg 360° en kijk of de as één keer rond is geweest.</li>
+<li><b>Sla op.</b> Klik op <b>Alles opslaan in driver</b>. Anders is alles weg als de driver uitgaat.</li>
+<li><b>Maak een back-up</b> op de pagina <b>Back-ups</b>.</li>
+</ol>
+<img class="small" src="afbeeldingen/pincode.png" alt="Venster waarin je een pincode van vier cijfers kiest">
+
+<h2 class="page">Operator: de motor bedienen</h2>
+<img src="afbeeldingen/operator-verbonden.png" alt="Operator met wijzerplaat, stappen, positie en de knoppen Stop en Noodrem">
+<ul>
+<li>De <b>rode wijzer</b> toont waar de as staat, het <b>gele driehoekje</b> waar hij naartoe gaat.</li>
+<li>Bij het verbinden wordt de stand van de as het <b>nulpunt</b>.</li>
+<li><b>Stap vanaf hier</b> draait 15° of 90° verder of terug. Druk je tijdens een beweging nog een keer, dan telt die stap erbij op.</li>
+<li><b>Ga naar positie</b>: typ het aantal graden vanaf nul en klik op <b>Beweeg</b>. Achter de tekst staat de grens die nu geldt.</li>
+<li><b>Terug naar nul</b> draait terug naar het nulpunt, ook als dat meer omwentelingen zijn.</li>
+<li><b>Stop</b> stopt normaal, <b>Noodrem</b> remt met de ingestelde remstroom. Beide knoppen werken in elk scherm, ook als er een melding openstaat.</li>
+</ul>
+<p>Voor de meeste motoren met 8 polen is 15° de kleinste stap. Bij vooruit draaien kan de motor één stap vóór het doel stoppen. Grotere bewegingen zijn daardoor in verhouding nauwkeuriger.</p>
+
+<h3>De motor is geblokkeerd</h3>
+<p>Druk op <b>Stop</b>, haal weg wat de as tegenhoudt en probeer het opnieuw. De app ziet een blokkering alleen als er een stoptijd bij blokkering is ingesteld.</p>
+<h3>De verbinding valt weg</h3>
+<p>Controleer de USB-kabel en de voeding. De app verbindt vanzelf opnieuw, of klik op <b>Opnieuw verbinden</b>. Een onderbroken beweging gaat niet verder. Staat er "Nulpunt onbekend", stel het nulpunt dan opnieuw in bij Admin, <b>Bedienen</b>, <b>Maak dit nul</b>.</p>
+
+<h2 class="page">Admin: bedienen en meten</h2>
+<img src="afbeeldingen/bedienen.png" alt="Pagina Bedienen met grafiek, doelpositie en meetwaarden">
+<ul>
+<li>De grafiek toont positie, gewenste positie, snelheid en stroom. Klik op een vak erboven om die lijn te verbergen.</li>
+<li><b>Korter</b> en <b>Langer</b> veranderen de tijd in beeld. <b>Beeld vastzetten</b> houdt het beeld stil terwijl het meten doorgaat.</li>
+<li>Rechtsonder staan de status van de driver, de eindschakelaars, de temperatuur en de spanning.</li>
+<li><b>PWM-duty</b> kan 100% aangeven terwijl de motor stilstaat. Dat hoort zo bij deze driver na een beweging of stop.</li>
+</ul>
+
+<h2 class="page">Admin: instellingen</h2>
+<img class="medium" src="afbeeldingen/instellingen.png" alt="Pagina Instellingen met een gewijzigde snelheid die nog niet is toegepast">
+<p>Een gewijzigd vak krijgt een blauwe rand met de oude waarde eronder. Er zijn drie stappen:</p>
+<table>
+<tr><th>Wat je doet</th><th>Wat er gebeurt</th></tr>
+<tr><td>Een waarde typen</td><td>Er verandert nog niets.</td></tr>
+<tr><td><b>Toepassen</b></td><td>De waarde werkt meteen, tot de driver uitgaat.</td></tr>
+<tr><td><b>Alles opslaan in driver</b></td><td>De driver bewaart de waarden, ook na uitschakelen. De motor moet stilstaan.</td></tr>
+</table>
+<p>Met <b>Lees uit driver</b> haal je je eigen wijzigingen op die pagina weg.</p>
+<table>
+<tr><th>Instelling</th><th>Uitleg</th></tr>
+<tr><td>Snelheid, versnelling, vertraging</td><td>De maximums voor elke beweging. 360 °/s is 60 toeren per minuut. Snelheid en versnelling stel je na elke start opnieuw in.</td></tr>
+<tr><td>PID-regeling</td><td>Bepaalt hoe strak de driver regelt. Wijzig dit in kleine stappen. Verkeerde waarden laten de motor trillen.</td></tr>
+<tr><td>Positielimiet</td><td>De app weigert een doel buiten deze grens. De grens telt vanaf het nulpunt. De app onthoudt hem, ook <b>Geen limiet</b>.</td></tr>
+<tr><td>Houdstroom</td><td>Houdt de as vast als hij stilstaat. Blijf onder de helft van de nominale stroom, anders kan de motor te heet worden.</td></tr>
+<tr><td>Eindschakelaars</td><td>Kies hoe de schakelaars op SQ1 en SQ2 werken. Druk ze eerst met de hand in en kijk op <b>Bedienen</b> of de status verandert.</td></tr>
+</table>
+
+<h2 class="page">Admin: motorbeveiliging</h2>
+<img src="afbeeldingen/motorbeveiliging.png" alt="Pagina Motorbeveiliging met drie stromen en twee stoptijden">
+<p>Neem de stromen over van het typeplaatje of het datablad van <b>jouw</b> motor. De app vraagt pas om bevestiging boven 4,8 A. Voor een kleinere motor is dat te laat.</p>
+<p><b>Voorbeeld:</b> voor de JK42BLS01 (24 V, 1,8 A, 8 polen) is getest met 1,8 A als nominale stroom en maximale belastingsstroom, 1 A remstroom en stoptijden van 1 seconde.</p>
+<p>De stoptijd bij verbindingsverlies laat de driver de motor stoppen als hij niets meer van de app hoort. Laat die aanstaan.</p>
+
+<h2 class="page" id="inleren">Admin: motor inleren</h2>
+<img src="afbeeldingen/inleren.png" alt="Pagina Motor inleren met drie controles en de status Ingeleerd">
+<p>Inleren is nodig bij een nieuwe motor, of als je motor- of Hall-draden hebt omgewisseld. <b>De motor gaat daarbij vanzelf draaien.</b></p>
+<ol>
+<li>Koppel de motor los van de belasting en zorg dat de as vrij kan draaien.</li>
+<li>Controleer de nominale stroom.</li>
+<li>Vink de drie punten aan en klik op <b>Start inleren</b>.</li>
+<li>Wacht tot er "Inleren gelukt" staat. Zet de driver daarna uit en aan, en controleer of er nog "Ingeleerd" staat.</li>
+</ol>
+<div class="warning">Houd de voedingsschakelaar binnen handbereik. Het is niet zeker dat Stop of Noodrem het inleren afbreekt.</div>
+
+<h2 class="page">Admin: back-ups</h2>
+<img src="afbeeldingen/back-ups.png" alt="Pagina Back-ups met één gemaakte back-up">
+<ul>
+<li><b>Back-up maken</b> bewaart de instellingen van de driver op deze pc, in je eigen Windows-account.</li>
+<li><b>Exporteren…</b> en <b>Importeren…</b> gebruik je om een back-up mee te nemen naar een andere pc.</li>
+<li><b>Terugzetten…</b> toont eerst welke waarden veranderen. Na je akkoord schrijft de app ze en slaat hij ze op in de driver.</li>
+</ul>
+<p>Het resultaat van het inleren en de verbindingsinstellingen worden niet teruggezet.</p>
+
+<h2 class="page">Admin: verbinding en pincode</h2>
+<img src="afbeeldingen/verbinding.png" alt="Pagina Verbinding met COM-poort, registers en de keuzes voor Operator en Admin">
+<ul>
+<li>Weet je de COM-poort, kies die dan en klik op <b>Verbinden</b>. Dat gaat sneller dan <b>Driver zoeken</b>. Standaard is 9600 baud, parity E en slave-adres 1.</li>
+<li><b>Verbreken</b> kan alleen als de motor stilstaat.</li>
+<li>Onderaan wijzig je de pincode en kies je of de app in Operator start.</li>
+<li>Met <b>Modbus-registers</b> lees of schrijf je losse registers. Schrijven kan de motor laten bewegen. Gebruik dit alleen met de handleiding van de driver erbij.</li>
+</ul>
+<h3>Pincode vergeten</h3>
+<p>Open PowerShell op hetzelfde Windows-account en voer dit uit. De app vraagt daarna om een nieuwe pincode.</p>
+<p><code>Remove-ItemProperty HKCU:\Software\VKMPD\Motorbediening -Name AdminPin</code></p>
+<p>De pincode voorkomt wijzigingen per ongeluk. Het is geen sterke beveiliging.</p>
+
+<h2 class="page">Problemen oplossen</h2>
+<table>
+<tr><th>Wat je ziet</th><th>Wat je doet</th></tr>
+<tr><td>Geen driver gevonden</td><td>Controleer de voeding, DIP-schakelaar 8 en de A- en B-draad. Wissel A en B als het niet lukt. Sluit andere programma's die de COM-poort gebruiken.</td></tr>
+<tr><td>COM-poort is bezet</td><td>Sluit het andere programma, of haal de USB-kabel los en steek hem weer in.</td></tr>
+<tr><td>De verbinding valt steeds weg</td><td>Steek de adapter direct in de pc in plaats van in een hub. Houd de kabels weg bij de motordraden.</td></tr>
+<tr><td>Doelpositie valt buiten de limiet</td><td>Kies een kleiner doel, of verruim de positielimiet bij <b>Instellingen</b>.</td></tr>
+<tr><td>Deze beweging is te klein</td><td>De beweging is kleiner dan één puls. Kies een grotere beweging.</td></tr>
+<tr><td>De motor staat niet stil</td><td>Druk eerst op <b>Stop</b> en probeer het opnieuw.</td></tr>
+<tr><td>Niet opgeslagen: Beveiliging</td><td>De geteste driver weigert de grenzen voor temperatuur en spanning blijvend op te slaan. Al het andere is wel opgeslagen.</td></tr>
+<tr><td>Niet ingeleerd</td><td>Leer de motor in.</td></tr>
+<tr><td>Hall-sensorfout</td><td>Zet de voeding uit en controleer de Hall-draden.</td></tr>
+<tr><td>Overstroom of overtemperatuur</td><td>Zet de voeding uit, laat alles afkoelen en controleer de belasting en de ingestelde stromen.</td></tr>
+<tr><td>Overspanning of onderspanning</td><td>Controleer de voeding. De driver werkt op 9 tot 36 V.</td></tr>
+</table>
+
+<h2>Wat is getest</h2>
+<p>Op een echte driver met een onbelaste JK42BLS01 zijn getest: verbinden, bewegen op 60 toeren per minuut, Stop, Noodrem, instellingen opslaan en opnieuw verbinden met de echte USB-adapter.</p>
+<p><b>Nog niet op een echte motor getest:</b> draaien met belasting, hogere snelheden nameten, motor inleren, houdstroom, eindschakelaars, stoppen bij verbindingsverlies of blokkering, en een back-up terugzetten. Wees daar extra voorzichtig mee.</p>
+
+<h2>Licenties</h2>
+<p>De app gebruikt onder andere Qt en Qt for Python, onder de LGPLv3. De teksten lees je in de app bij Admin, <b>Verbinding</b>, <b>Licenties van Qt en andere onderdelen</b>.</p>
+</body>
+</html>
